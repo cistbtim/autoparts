@@ -2421,9 +2421,9 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
   };
   // Apply a chosen supplier price to a job item: cost_price + markup -> unit_price/total.
   // Shared by the auto-apply-on-save-quote path and the interactive picker in the customer quote screen.
-  // auto=true when applied by a Return Quote save; a manual pick (chip tap) also sets price_locked
-  // so later Return Quote saves don't overwrite it — only when a non-default rule is on, so the
-  // price_locked column is never written unless the owner has opted in (and run the SQL).
+  // price_locked (toggled by the "lock price" checkbox on a job item, or set automatically for a
+  // manual chip pick under the highest/lowest rule) is checked by every auto-apply path below —
+  // a locked item is skipped entirely so an incoming supplier quote never overwrites its sell price.
   const applySupplierPriceToItem=async(itemId,price,auto=false)=>{
     const match=workshopJobItems.find(i=>i.id===itemId);
     if(!match||!(price>0)) return;
@@ -2472,7 +2472,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
           const price=+(li.price||0);
           if(!(price>0)) continue;
           const match=findItem(li);
-          if(!match) continue;
+          if(!match||match.price_locked) continue;
           await applySupplierPriceToItem(match.id,price,true);
         }
       }

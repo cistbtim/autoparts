@@ -8805,6 +8805,12 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
                         ?<input autoFocus type="number" min="0" step="0.1" value={editMarkupVal} onChange={e=>setEditMarkupVal(e.target.value)} onBlur={()=>commitMarkup(item)} onKeyDown={e=>{if(e.key==="Enter")commitMarkup(item);if(e.key==="Escape")setEditMarkupId(null);}} style={{width:56,fontFamily:"Rajdhani,sans-serif",fontSize:13,fontWeight:700,padding:"2px 5px",borderRadius:5,border:"1px solid #f59e0b",background:"var(--surface2)",color:"var(--text1)"}}/>
                         :<span onClick={()=>openBigEdit(item)} style={{fontFamily:"Rajdhani,sans-serif",fontWeight:700,fontSize:13,cursor:itemsLocked?"default":"pointer",color:"#f59e0b",borderBottom:itemsLocked?"none":"1px dashed rgba(251,191,36,.4)"}}>{item.markup_pct||0}%</span>
                       }
+                      <label title="Lock this price — new supplier quotes won't overwrite it" style={{display:"inline-flex",alignItems:"center",gap:4,fontSize:11,color:item.price_locked?"#f59e0b":"var(--text3)",fontWeight:700,marginLeft:"auto",cursor:itemsLocked?"default":"pointer"}}>
+                        <input type="checkbox" checked={!!item.price_locked} disabled={itemsLocked}
+                          onChange={()=>onSaveItem({...item,price_locked:!item.price_locked})}
+                          style={{width:14,height:14,cursor:itemsLocked?"default":"pointer",accentColor:"#f59e0b"}}/>
+                        {item.price_locked?"🔒 locked":"lock price"}
+                      </label>
                     </div>
                   )}
                   <div style={{display:"flex",gap:8,alignItems:"center",marginTop:6,flexWrap:"wrap"}}>
@@ -8940,6 +8946,14 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
                       }
                       <span>markup</span>
                     </div>
+                  )}
+                  {item.type==="part"&&(
+                    <label title="Lock this price — new supplier quotes won't overwrite it" style={{display:"inline-flex",alignItems:"center",gap:3,fontSize:9,color:item.price_locked?"#f59e0b":"var(--text3)",fontWeight:700,marginTop:2,cursor:itemsLocked?"default":"pointer",justifyContent:"flex-end",width:"100%"}}>
+                      <input type="checkbox" checked={!!item.price_locked} disabled={itemsLocked}
+                        onChange={()=>onSaveItem({...item,price_locked:!item.price_locked})}
+                        style={{width:11,height:11,cursor:itemsLocked?"default":"pointer",accentColor:"#f59e0b"}}/>
+                      {item.price_locked?"🔒 locked":"lock price"}
+                    </label>
                   )}
                 </td>
                 <td style={{textAlign:"right",fontWeight:700,fontFamily:"Rajdhani,sans-serif",color:"var(--accent)"}}>{fmtAmt(isEditing?(+editPriceVal||0)*(editQtyId===item.id?+editQtyVal||1:+item.qty||1):editQtyId===item.id?(+item.unit_price||0)*(+editQtyVal||1):item.total)}</td>

@@ -8793,18 +8793,20 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
                     <span style={{color:accentColor,fontWeight:700,opacity:.6}}>=</span>
                     <span style={{fontWeight:800,fontSize:16,fontFamily:"Rajdhani,sans-serif",color:accentColor,marginLeft:"auto"}}>{fmtAmt(rowTotal)}</span>
                   </div>
-                  {!hideCosts&&item.type==="part"&&(
+                  {item.type==="part"&&(
                     <div style={{display:"flex",alignItems:"center",gap:6,background:"rgba(251,191,36,.07)",borderRadius:"0 0 8px 8px",padding:"5px 10px",borderTop:"1px solid rgba(251,191,36,.15)"}}>
-                      {+(item.cost_price||0)>0&&<>
-                        <span style={{fontSize:10,color:"var(--text3)",fontWeight:600,flexShrink:0}}>{t.wsqtCost}</span>
-                        <span style={{fontFamily:"Rajdhani,sans-serif",fontSize:12,color:"var(--text2)",flexShrink:0}}>{fmtAmt(item.cost_price)}</span>
-                        <span style={{fontSize:10,color:"var(--text3)"}}>·</span>
+                      {!hideCosts&&<>
+                        {+(item.cost_price||0)>0&&<>
+                          <span style={{fontSize:10,color:"var(--text3)",fontWeight:600,flexShrink:0}}>{t.wsqtCost}</span>
+                          <span style={{fontFamily:"Rajdhani,sans-serif",fontSize:12,color:"var(--text2)",flexShrink:0}}>{fmtAmt(item.cost_price)}</span>
+                          <span style={{fontSize:10,color:"var(--text3)"}}>·</span>
+                        </>}
+                        <span style={{fontSize:10,color:"var(--text3)",fontWeight:600,flexShrink:0}}>{t.wsqtMarkup}</span>
+                        {editMarkupId===item.id
+                          ?<input autoFocus type="number" min="0" step="0.1" value={editMarkupVal} onChange={e=>setEditMarkupVal(e.target.value)} onBlur={()=>commitMarkup(item)} onKeyDown={e=>{if(e.key==="Enter")commitMarkup(item);if(e.key==="Escape")setEditMarkupId(null);}} style={{width:56,fontFamily:"Rajdhani,sans-serif",fontSize:13,fontWeight:700,padding:"2px 5px",borderRadius:5,border:"1px solid #f59e0b",background:"var(--surface2)",color:"var(--text1)"}}/>
+                          :<span onClick={()=>openBigEdit(item)} style={{fontFamily:"Rajdhani,sans-serif",fontWeight:700,fontSize:13,cursor:itemsLocked?"default":"pointer",color:"#f59e0b",borderBottom:itemsLocked?"none":"1px dashed rgba(251,191,36,.4)"}}>{item.markup_pct||0}%</span>
+                        }
                       </>}
-                      <span style={{fontSize:10,color:"var(--text3)",fontWeight:600,flexShrink:0}}>{t.wsqtMarkup}</span>
-                      {editMarkupId===item.id
-                        ?<input autoFocus type="number" min="0" step="0.1" value={editMarkupVal} onChange={e=>setEditMarkupVal(e.target.value)} onBlur={()=>commitMarkup(item)} onKeyDown={e=>{if(e.key==="Enter")commitMarkup(item);if(e.key==="Escape")setEditMarkupId(null);}} style={{width:56,fontFamily:"Rajdhani,sans-serif",fontSize:13,fontWeight:700,padding:"2px 5px",borderRadius:5,border:"1px solid #f59e0b",background:"var(--surface2)",color:"var(--text1)"}}/>
-                        :<span onClick={()=>openBigEdit(item)} style={{fontFamily:"Rajdhani,sans-serif",fontWeight:700,fontSize:13,cursor:itemsLocked?"default":"pointer",color:"#f59e0b",borderBottom:itemsLocked?"none":"1px dashed rgba(251,191,36,.4)"}}>{item.markup_pct||0}%</span>
-                      }
                       <label title="Lock this price — new supplier quotes won't overwrite it" style={{display:"inline-flex",alignItems:"center",gap:4,fontSize:11,color:item.price_locked?"#f59e0b":"var(--text3)",fontWeight:700,marginLeft:"auto",cursor:itemsLocked?"default":"pointer"}}>
                         <input type="checkbox" checked={!!item.price_locked} disabled={itemsLocked}
                           onChange={()=>onSaveItem({...item,price_locked:!item.price_locked})}

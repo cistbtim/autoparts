@@ -158,6 +158,22 @@ export function printChecklistReport(job, checklist, settings, removedParts=[], 
       <td style="padding:6px 8px;text-align:center"><div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:center">${thumbs}</div></td>
     </tr>`;
   }).join("");
+  // Large copies of every photo, printed after the report. iPhone drops the links behind the small
+  // table thumbnails when it makes a PDF, so the big photos have to be inside the document itself.
+  const esc = v => String(v??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/"/g,"&quot;");
+  const gallery = [
+    ...CHECKLIST_ITEMS.map(item=>{ const cl=checklist[item.key]||{}; return {label:item.label,photos:Array.isArray(cl.photo_urls)?cl.photo_urls:(cl.photo_url?[cl.photo_url]:[])}; }),
+    ...otherDamage.map(od=>({label:od.description||"Other damage",photos:od.photo_urls||[]})),
+    ...removedParts.map(rp=>({label:rp.part_name||"Removed part",photos:rp.photo_urls||[]})),
+  ].flatMap(g=>g.photos.map((photo,n)=>({
+    label:g.label+(g.photos.length>1?` (${n+1}/${g.photos.length})`:""),
+    url:(toImgUrl(photo)||photo).replace(/sz=w200/,"sz=w1000").replace(/width=400/,"width=1000"),
+  })));
+  const appendix = gallery.length ? `
+    <div id="appx">
+      <h2 style="font-size:14px;margin:0 0 8px">📷 Photos</h2>
+      ${gallery.map(g=>`<div class="ph"><img src="${esc(g.url)}" data-label="${esc(g.label)}"/><div class="cap">${esc(g.label)}</div></div>`).join("")}
+    </div>` : "";
   const w=window.open("","_blank","width=800,height=900");
   if(!w) return;
   w.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Check-in Report</title>
@@ -172,6 +188,10 @@ export function printChecklistReport(job, checklist, settings, removedParts=[], 
     tr,.veh,.sig,.summary{page-break-inside:avoid;break-inside:avoid}
     img{max-width:100%}
     *{box-sizing:border-box}
+    #appx{page-break-before:always;break-before:page;margin-top:24px}
+    .ph{display:inline-block;vertical-align:top;width:50%;padding:0 4px 10px;page-break-inside:avoid;break-inside:avoid}
+    .ph img{width:100%;height:270px;object-fit:contain;background:#f3f4f6;border:1px solid #e5e7eb;border-radius:6px;display:block}
+    .cap{font-size:11px;font-weight:700;color:#374151;text-align:center;margin-top:3px}
     body{font-family:Arial,sans-serif;color:#111;background:#fff;padding:20px}
     h1{font-size:18px;margin:0 0 4px}
     .sub{font-size:12px;color:#6b7280;margin-bottom:16px}
@@ -248,13 +268,20 @@ export function printChecklistReport(job, checklist, settings, removedParts=[], 
       <div class="sig-box">Date</div>
     </div>
     </div>
+    ${appendix}
     <script>
+    var READY=null; // finished PDF waiting for a second tap (iPhone only allows sharing straight from a tap)
     var ORIGIN=${JSON.stringify(window.location.origin)}, FNAME=${JSON.stringify("Check-in-"+String(job.vehicle_reg||job.id||"report").replace(/[^A-Za-z0-9_-]/g,"")+".pdf")};
     async function savePdf(){
-      var btn=document.getElementById('pdfBtn'), old=btn.textContent;
+      var btn=document.getElementById('pdfBtn'), old='📄 Save as PDF';
+      if(READY){
+        try{ await navigator.share({files:[READY],title:FNAME}); }
+        catch(e){ if(e&&e.name!=='AbortError') alert('Could not share the PDF: '+(e.message||e)); }
+        return;
+      }
       btn.disabled=true; btn.textContent='⏳ Preparing PDF…';
       try{
-        var imgs=[].slice.call(document.querySelectorAll('#rpt img'));
+        var imgs=[].slice.call(document.querySelectorAll('#rpt img, #appx img'));
         await Promise.all(imgs.map(function(im){return new Promise(function(res){
           var src=im.getAttribute('src')||'';
           if(/^https:/.test(src)&&src.indexOf(ORIGIN)!==0){
@@ -262,21 +289,42 @@ export function printChecklistReport(job, checklist, settings, removedParts=[], 
             im.src=ORIGIN+'/api/photo-proxy?u='+encodeURIComponent(src);
           } else res();
         });}));
-        var blob=await html2pdf().set({
+        var rpt=document.getElementById('rpt');
+        // iPhone returns a blank page above ~16M canvas pixels, so long reports render at a lower scale
+        var scale=Math.min(2,Math.sqrt(15e6/(800*Math.max(1,rpt.scrollHeight))));
+        var pdf=await html2pdf().set({
           margin:[10,8,12,8], filename:FNAME, image:{type:'jpeg',quality:0.92},
-          html2canvas:{scale:2,useCORS:true,backgroundColor:'#ffffff',windowWidth:800},
+          html2canvas:{scale:scale,useCORS:true,backgroundColor:'#ffffff',windowWidth:800},
           jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},
           pagebreak:{mode:['css','legacy'],avoid:['tr','.veh','.sig','.summary']}
-        }).from(document.getElementById('rpt')).outputPdf('blob');
+        }).from(rpt).toPdf().get('pdf');
+        addPhotoPages(pdf);
+        var blob=pdf.output('blob');
         var file=new File([blob],FNAME,{type:'application/pdf'});
         if(navigator.canShare&&navigator.canShare({files:[file]})){
-          try{ await navigator.share({files:[file],title:FNAME}); }
-          catch(e){ if(e&&e.name!=='AbortError') throw e; }
+          READY=file; btn.disabled=false; btn.textContent='📤 Share / Save PDF';
+          return;
         } else {
           var a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=FNAME; document.body.appendChild(a); a.click(); a.remove();
         }
       }catch(e){ alert('Could not create the PDF: '+(e&&e.message||e)); }
       btn.disabled=false; btn.textContent=old;
+    }
+    // Photos are added one by one (6 per page) at full resolution, so they stay sharp when zoomed.
+    function addPhotoPages(pdf){
+      var imgs=[].slice.call(document.querySelectorAll('#appx img')).filter(function(im){return im.naturalWidth>0;});
+      imgs.forEach(function(im,i){
+        if(i%6===0) pdf.addPage();
+        var x=8+(i%2)*99, y=10+Math.floor((i%6)/2)*91;
+        var k=Math.min(1,1200/Math.max(im.naturalWidth,im.naturalHeight));
+        var c=document.createElement('canvas'); c.width=Math.round(im.naturalWidth*k); c.height=Math.round(im.naturalHeight*k);
+        var g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height); g.drawImage(im,0,0,c.width,c.height);
+        var fit=Math.min(95/c.width,82/c.height), pw=c.width*fit, ph=c.height*fit;
+        pdf.addImage(c.toDataURL('image/jpeg',0.85),'JPEG',x+(95-pw)/2,y+(82-ph)/2,pw,ph);
+        c.width=c.height=0;
+        pdf.setFontSize(9);
+        pdf.text(String(im.getAttribute('data-label')||'').replace(/[^\\x20-\\x7E]/g,'').slice(0,55),x+47.5,y+87,{align:'center'});
+      });
     }
     </script>
   </body></html>`);

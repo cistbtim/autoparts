@@ -481,6 +481,24 @@ function pageFooterHtml(settings, shopName, reference, thanks) {
   </div></div>`;
 }
 
+// Vehicle photos on quotes / invoices: fixed-height thumbnails (8 photos = 2 rows) so the whole
+// block fits on page 1 under the customer/vehicle cards. Kept outside any flex/grid wrapper —
+// iOS Safari can't split those and pushes the entire block to the next page.
+function vehiclePhotosHtml(photoList) {
+  if(!photoList.length) return "";
+  const cols = photoList.length>8 ? 5 : 4;
+  return `
+    <div style="margin-bottom:14px">
+      <div style="font-size:10px;font-weight:700;color:#999;text-transform:uppercase;letter-spacing:.08em;margin-bottom:6px">📸 Vehicle Photos</div>
+      <div style="font-size:0">
+      ${photoList.map(p=>`<div style="display:inline-block;vertical-align:top;width:${100/cols}%;padding:0 3px 6px;page-break-inside:avoid;break-inside:avoid">
+        <img src="${toImgUrl(p.url)||p.url}" referrerpolicy="no-referrer" style="width:100%;height:110px;object-fit:contain;background:#f3f4f6;border-radius:6px;border:1px solid #e5e5e5;display:block"/>
+        <div style="font-size:8px;font-weight:700;color:#666;text-align:center;margin-top:2px;text-transform:uppercase;letter-spacing:.04em">${p.label}</div>
+      </div>`).join("")}
+      </div>
+    </div>`;
+}
+
 export function printWorkshopInvoice(job, allItems, invoice, settings, photos={}, vehicles=[]) {
   const items = sortForPrint(allItems);
   const dispModel = resolveVehicleModel(job, vehicles);
@@ -504,16 +522,7 @@ export function printWorkshopInvoice(job, allItems, invoice, settings, photos={}
     {url:photos.rearRight,label:"Rear-Right"},
     {url:photos.side,label:"Side"},
   ].filter(p=>p.url);
-  const photosBlock = photoList.length ? `
-    <div style="width:100%;flex-basis:100%">
-      <div style="font-size:10px;font-weight:700;color:#999;text-transform:uppercase;letter-spacing:.08em;margin-bottom:6px">📸 Vehicle Photos</div>
-      <div style="display:flex;flex-wrap:wrap;gap:8px">
-      ${photoList.map(p=>`<div style="flex:0 0 calc(33.333% - 6px);min-width:0;margin-bottom:2px;page-break-inside:avoid">
-        <img src="${toImgUrl(p.url)||p.url}" referrerpolicy="no-referrer" style="width:100%;height:auto;max-height:230px;object-fit:contain;background:#f3f4f6;border-radius:6px;border:1px solid #e5e5e5;display:block"/>
-        <div style="font-size:8px;font-weight:700;color:#666;text-align:center;margin-top:2px;text-transform:uppercase;letter-spacing:.04em">${p.label}</div>
-      </div>`).join("")}
-      </div>
-    </div>` : "";
+  const photosBlock = vehiclePhotosHtml(photoList);
   const invId    = invoice?.id||"—";
   const invDate  = invoice?.invoice_date||new Date().toISOString().slice(0,10);
   const status   = invoice?.status||"unpaid";
@@ -605,8 +614,8 @@ export function printWorkshopInvoice(job, allItems, invoice, settings, photos={}
         </div>
       </div>
     </div>
-    ${photosBlock}
   </div>
+  ${photosBlock}
 
   <div class="grid2">
     <div class="card">
@@ -688,16 +697,7 @@ export function printWorkshopQuote(job, allItems, quote, settings, photos={}, sh
     {url:photos.rearRight,label:"Rear-Right"},
     {url:photos.side,label:"Side"},
   ].filter(p=>p.url);
-  const photosBlock = photoList.length ? `
-    <div style="width:100%;flex-basis:100%">
-      <div style="font-size:10px;font-weight:700;color:#999;text-transform:uppercase;letter-spacing:.08em;margin-bottom:6px">📸 Vehicle Photos</div>
-      <div style="display:flex;flex-wrap:wrap;gap:8px">
-      ${photoList.map(p=>`<div style="flex:0 0 calc(33.333% - 6px);min-width:0;margin-bottom:2px;page-break-inside:avoid">
-        <img src="${toImgUrl(p.url)||p.url}" referrerpolicy="no-referrer" style="width:100%;height:auto;max-height:230px;object-fit:contain;background:#f3f4f6;border-radius:6px;border:1px solid #e5e5e5;display:block"/>
-        <div style="font-size:8px;font-weight:700;color:#666;text-align:center;margin-top:2px;text-transform:uppercase;letter-spacing:.04em">${p.label}</div>
-      </div>`).join("")}
-      </div>
-    </div>` : "";
+  const photosBlock = vehiclePhotosHtml(photoList);
 
   const sortedItems = sortForPrint(items);
 
@@ -814,8 +814,8 @@ ${shareMode?`<div class="ws-share-bar" style="position:fixed;top:0;left:0;right:
         </div>
       </div>
     </div>
-    ${photosBlock}
   </div>
+  ${photosBlock}
 
   ${job.complaint||job.diagnosis?`
   <div class="card" style="margin-bottom:20px">

@@ -4272,6 +4272,45 @@ function SupplierSendModal({job, items, wsStock=[], wsSuppliers=[], wsVehicles=[
     }
   };
 
+  // Prices already returned for each part on this job (typed-in quotes + supplier link replies),
+  // cheapest first. history/quotes are empty for mechanics, so they see no prices here either.
+  const priceMap = {}, noStockBy = {};
+  const _key = s => (s||"").toLowerCase().trim();
+  const _lines = s => { try { return JSON.parse(s||"[]"); } catch { return []; } };
+  const _addPrice = (part, name, price) => {
+    const k = _key(part), list = (priceMap[k] = priceMap[k] || []);
+    if (price > 0 && !list.some(x => x.name===name && x.price===price)) list.push({name, price});
+  };
+  const _addNoStock = (part, name) => { const k = _key(part); (noStockBy[k] = noStockBy[k] || new Set()).add(name); };
+  quotes.forEach(q => _lines(q.line_items).forEach(l => {
+    if (l.available==="No stock") _addNoStock(l.name, q.supplier_name||"Supplier");
+    else _addPrice(l.name, q.supplier_name||"Supplier", +(l.vat_incl_price||l.price)||0);
+  }));
+  localReplies.forEach(rep => {
+    const req = history.find(r => r.id===rep.request_id);
+    if (!req) return;
+    _lines(rep.items).forEach(ri => {
+      if (ri.condition==="no_stock") _addNoStock(ri.description, req.supplier_name||"Supplier");
+      else _addPrice(ri.description, req.supplier_name||"Supplier", +ri.price||0);
+    });
+  });
+  const priceTags = part => {
+    const list = [...(priceMap[_key(part)]||[])].sort((a,b)=>a.price-b.price);
+    const none = [...(noStockBy[_key(part)]||[])].filter(n=>!list.some(x=>x.name===n));
+    if (!list.length && !none.length) return null;
+    return (
+      <div style={{display:"flex",flexDirection:"column",gap:3,marginTop:4}}>
+        {list.map((x,i)=>(
+          <div key={i} style={{display:"flex",justifyContent:"space-between",gap:8,fontSize:11,fontWeight:600,padding:"2px 8px",borderRadius:5,background:"rgba(251,191,36,.14)",border:"1px solid rgba(251,191,36,.45)"}}>
+            <span style={{minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>💰 {x.name}</span>
+            <span style={{flexShrink:0,fontWeight:800,color:"var(--blue)"}}>{i===0&&list.length>1?"⭐ ":""}{fmtAmt(x.price)}</span>
+          </div>
+        ))}
+        {none.length>0&&<div style={{fontSize:10,color:"var(--text3)"}}>🚫 No stock: {none.join(", ")}</div>}
+      </div>
+    );
+  };
+
   // Build combined list: job items + extras
   const allItems = [
     ...items.filter(i => i.description?.trim()).map(i => ({id: i.id, label: i.description, qty: +i.qty||1, sku: i.part_sku||"", group: (i.work_group||"").trim(), isExtra: false})),
@@ -4456,6 +4495,7 @@ function SupplierSendModal({job, items, wsStock=[], wsSuppliers=[], wsVehicles=[
             <div style={{flex:1,minWidth:0}}>
               <div style={{fontSize:13,fontWeight:600,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{item.description}</div>
               {(item.work_group||item.part_sku)&&<div style={{fontSize:10,color:"var(--text3)",fontFamily:"DM Mono,monospace"}}>{item.work_group&&<span style={{fontFamily:"inherit",fontWeight:700,color:"var(--accent)",marginRight:6}}>🗂 {item.work_group}</span>}{item.part_sku}</div>}
+              {priceTags(item.description)}
             </div>
             <select value={+item.qty||1} onClick={ev=>ev.stopPropagation()}
               onChange={ev=>updateJobItemQty(item,+ev.target.value)} title="Quantity needed"
@@ -4482,6 +4522,7 @@ function SupplierSendModal({job, items, wsStock=[], wsSuppliers=[], wsVehicles=[
                 {e.saved&&<span style={{color:"var(--green)",fontWeight:600}}>✓ added to job</span>}
                 {e.error&&<span style={{color:"var(--red)",fontWeight:600}}>✗ save failed</span>}
               </div>}
+              {priceTags(e.label)}
             </div>
             <select value={+e.qty||1} onClick={ev=>ev.stopPropagation()}
               onChange={ev=>updateExtraQty(e,+ev.target.value)} title="Quantity needed"

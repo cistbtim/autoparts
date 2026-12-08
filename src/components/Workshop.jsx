@@ -9388,6 +9388,40 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
           {/* Actions */}
           <div style={{display:"flex",gap:6,flexWrap:"wrap",borderTop:"1px solid var(--border)",paddingTop:10}}>
             <button className="btn btn-ghost btn-sm" onClick={()=>printWorkshopQuote(job,items,quote,settings,vehiclePhotos,false,vehicles,parts)}>🖨️ {t.wsqtPrintPdf}</button>
+            {/* Copies a ready-made question to the clipboard and opens Gemini; the user pastes it themselves.
+                Nothing is sent from here, and the customer's name, phone and reg are left out. */}
+            <button className="btn btn-ghost btn-sm" title="Copy this quotation as a question and open Gemini to check for overcharge or missing items" onClick={async()=>{
+              const C=curSym(settings.currency||getSettings().currency);
+              const fmt=v=>`${C} ${(+v||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}`;
+              // Group like the quotation does: by category (part_type), labour/other rows without one go last
+              const groups=[];
+              quoteSendItems.forEach(i=>{
+                const name=(i.part_type||"").trim()||(i.type==="part"?"Parts":"Labour / other");
+                let g=groups.find(x=>x.name===name); if(!g){ g={name,rows:[]}; groups.push(g); }
+                g.rows.push(i);
+              });
+              const lines=groups.map(g=>`${g.name} (${g.rows.length} item${g.rows.length!==1?"s":""}), subtotal ${fmt(g.rows.reduce((s,i)=>s+(+i.total||0),0))}:\n`+
+                g.rows.map(i=>`  - ${i.description||"(no description)"} — qty ${i.qty||1} × ${fmt(i.unit_price)} = ${fmt(i.total)}`).join("\n")).join("\n");
+              const car=[job.vehicle_year,job.vehicle_make,job.vehicle_model].filter(Boolean).join(" ")||"(not stated)";
+              const text=
+`Please check this car repair quotation.${settings.country?` Prices are in ${settings.country} (${C}).`:""}
+1. Check the quantities, category subtotals and the total add up (no item short on the quotation).
+2. Tell me which items look overcharged or too cheap, and which look unnecessary for the complaint.
+3. Tell me what may be missing or short for this repair (for example parts that are normally replaced together, gaskets, seals, oil, coolant, labour, alignment, diagnosis time).
+4. Then give me a clear list titled "Items I should add to the quotation": for each one write the item name, quantity, why it is needed, and an estimated price${C?` in ${C}`:""}, so I can add it straight onto the quotation.
+Answer with a short summary and bullet points.
+
+Vehicle: ${car}${job.mileage?`, ${job.mileage} km`:""}
+Complaint / work requested: ${job.complaint||"(not stated)"}
+
+Quotation items:
+${lines}
+${+quote.discount_amount>0?`Discount: -${fmt(quote.discount_amount)}\n`:""}Total: ${fmt(quote.total)}`;
+              let copied=false;
+              try{ await navigator.clipboard.writeText(text); copied=true; }catch{ /* clipboard blocked — shown below instead */ }
+              window.open("https://share.gemini.google/kb7u5KD9kQJr","_blank","noopener,noreferrer");
+              if(copied) alert("📋 Quotation copied. Paste it into Gemini."); else window.prompt("Copy this text, then paste it into Gemini:",text);
+            }}>🤖 Check with Gemini</button>
             {/* Send Customer Quotation — prominent green button */}
             {(quote.quote_phone||job.customer_phone||quote.quote_email||job.customer_email)&&quote.status!=="converted"&&(
               <button className="btn btn-sm" style={{background:"#0f766e",color:"#fff",border:"none",fontWeight:700,flex:1,minWidth:160}}

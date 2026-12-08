@@ -96,8 +96,8 @@ function LoginCardShell({authTab, locked, onClose, children}) {
   );
 }
 
-// Language picker: a dark graphite corner button (same colour as the banner) with a small orange language code,
-// opening a dark list with a tick on the chosen language. Closes on outside click or Escape.
+// Language picker: a light corner button (language code chip + name) opening a short list with a tick on the
+// chosen one. Matches the Management button on the opposite corner. Closes on outside click or Escape.
 function LangMenu({langs, lang, setLang, style}) {
   const [open,setOpen] = useState(false);
   const box = useRef(null);
@@ -110,33 +110,33 @@ function LangMenu({langs, lang, setLang, style}) {
   },[open]);
   const cur = langs.find(l=>l.lang===lang) || langs[0];
   const ico = {width:12,height:12,viewBox:"0 0 24 24",fill:"none",stroke:"currentColor",strokeWidth:2.4,strokeLinecap:"round",strokeLinejoin:"round","aria-hidden":true};
-  const code = (c,on) => ({fontSize:11,fontWeight:700,letterSpacing:".05em",padding:"3px 6px",borderRadius:6,
-    background:"rgba(255,255,255,.10)",color:on?"#ff9a5c":"#b8b5af",minWidth:26,textAlign:"center"});
+  const chip = on => ({fontSize:11,fontWeight:700,letterSpacing:".05em",padding:"3px 6px",borderRadius:6,
+    background:"var(--surface2)",color:on?"var(--accent)":"var(--text2)",minWidth:26,textAlign:"center"});
   return (
     <div ref={box} style={{position:"absolute",top:16,left:16,zIndex:20,...style}}>
       <button type="button" aria-haspopup="listbox" aria-expanded={open} aria-label="Language" onClick={()=>setOpen(o=>!o)}
         style={{display:"inline-flex",alignItems:"center",gap:9,padding:"6px 12px 6px 7px",borderRadius:10,
-          border:`1px solid ${open?"var(--accent)":"#2b2e3b"}`,background:"#2b2e3b",color:"#f2f1ed",
+          border:`1px solid ${open?"var(--accent)":"var(--border2)"}`,background:"var(--surface)",color:"var(--text)",
           fontSize:13,fontWeight:600,cursor:"pointer",fontFamily:"inherit"}}>
-        <span style={code(cur?.lang,true)}>{(cur?.lang||lang||"").toUpperCase()}</span>
+        <span style={chip(false)}>{(cur?.lang||lang||"").toUpperCase()}</span>
         {cur?.name||lang}
-        <svg {...ico} style={{transform:open?"rotate(180deg)":"none",transition:"transform .15s",opacity:.8}}><path d="M6 9l6 6 6-6"/></svg>
+        <svg {...ico} style={{transform:open?"rotate(180deg)":"none",transition:"transform .15s",opacity:.7}}><path d="M6 9l6 6 6-6"/></svg>
       </button>
       {open&&(
         <div role="listbox" aria-label="Language" style={{position:"absolute",top:"calc(100% + 6px)",left:0,minWidth:200,padding:6,
-          background:"#2b2e3b",border:"1px solid rgba(255,255,255,.12)",borderRadius:12,boxShadow:"var(--shadow-lg)"}}>
+          background:"var(--surface)",border:"1px solid var(--border2)",borderRadius:12,boxShadow:"var(--shadow-lg)"}}>
           {langs.map(l=>{
             const on = l.lang===lang;
             return (
               <button key={l.lang} type="button" role="option" aria-selected={on} onClick={()=>{ setLang(l.lang); setOpen(false); }}
                 style={{display:"flex",alignItems:"center",gap:10,width:"100%",padding:"8px 10px",border:"none",borderRadius:8,
-                  background:on?"rgba(255,255,255,.10)":"transparent",color:on?"#fff":"#d6d3cd",
+                  background:on?"rgba(255,122,46,.10)":"transparent",color:on?"var(--accent)":"var(--text)",
                   fontSize:14,fontWeight:on?700:500,textAlign:"left",cursor:"pointer",fontFamily:"inherit"}}
-                onMouseEnter={e=>{ if(!on) e.currentTarget.style.background="rgba(255,255,255,.06)"; }}
+                onMouseEnter={e=>{ if(!on) e.currentTarget.style.background="var(--surface2)"; }}
                 onMouseLeave={e=>{ if(!on) e.currentTarget.style.background="transparent"; }}>
-                <span style={code(l.lang,on)}>{l.lang.toUpperCase()}</span>
+                <span style={chip(on)}>{l.lang.toUpperCase()}</span>
                 <span style={{flex:1}}>{l.name||l.lang}</span>
-                {on&&<svg {...ico} width="14" height="14" style={{color:"#ff9a5c"}}><path d="M20 6L9 17l-5-5"/></svg>}
+                {on&&<svg {...ico} width="14" height="14"><path d="M20 6L9 17l-5-5"/></svg>}
               </button>
             );
           })}
@@ -548,20 +548,20 @@ export function LoginPage({onLogin,t,lang,setLang,loadedSettings,langs=[],wsLogi
       label: t.loginGroupStoreWorkshop||"Store & Workshop",
       sub: t.loginGroupBusinessSub||"Free 30-day trial, no credit card",
       tabs: [
-        {id:"workshop", Icon:IcWrench, label:t.loginWorkshop||"Workshop", trial:true},
-        {id:"scrapyard",Icon:IcCar,    label:t.loginScrapyard||"Scrapyard", trial:true},
-        {id:"branch",   Icon:IcBox,    label:t.loginSpareShop||"Store"},
-        {id:"customer", Icon:IcCart,   label:t.loginShop||"Catalogue"},
+        {id:"workshop", Icon:IcWrench, label:t.loginWorkshop||"Workshop", desc:t.loginWorkshopDesc||"Repairs & Maintenance", trial:true},
+        {id:"scrapyard",Icon:IcCar,    label:t.loginScrapyard||"Scrapyard", desc:t.loginScrapyardDesc||"Parts & Recycling", trial:true},
+        {id:"branch",   Icon:IcBox,    label:t.loginSpareShop||"Store", desc:t.loginSpareShopDesc||"Parts & Accessories"},
+        {id:"customer", Icon:IcCart,   label:t.loginShop||"Catalogue", desc:t.loginShopDesc||"Explore Inventory"},
       ],
     },
     {
       label: t.loginGroupService||"Service",
       sub: t.loginGroupBusinessSub||"Free 30-day trial, no credit card",
       tabs: [
-        {id:"supplier", Icon:IcFactory,label:t.loginSupplier||"Supplier"},
-        {id:"carsales", Icon:IcTag,    label:t.loginCarSales||"Car Sales", trial:true},
-        {id:"rental",   Icon:IcKey,    label:t.loginRental||"Rental", trial:true},
-        {id:"licagent", Icon:IcBadge,  label:t.loginLicAgent||"Licence Agent", trial:true},
+        {id:"supplier", Icon:IcFactory,label:t.loginSupplier||"Supplier", desc:t.loginSupplierDesc||"Your Parts Catalogue"},
+        {id:"carsales", Icon:IcTag,    label:t.loginCarSales||"Car Sales", desc:t.loginCarSalesDesc||"Trade-ins & Used Cars", trial:true},
+        {id:"rental",   Icon:IcKey,    label:t.loginRental||"Rental", desc:t.loginRentalDesc||"Vehicles & Bookings", trial:true},
+        {id:"licagent", Icon:IcBadge,  label:t.loginLicAgent||"Licence Agent", desc:t.loginLicAgentDesc||"Licence Renewals", trial:true},
       ],
     },
   ];
@@ -578,21 +578,34 @@ export function LoginPage({onLogin,t,lang,setLang,loadedSettings,langs=[],wsLogi
       <style>{CSS}</style>
       {/* Calmer, flatter hero for the login page only: solid graphite (the sidebar colour) instead of a
           gradient with diagonal stripes, and no animated light line. */}
-      <style>{`.lg-calm .velg-banner{background:#2b2e3b}.lg-calm .velg-banner::before{display:none}.lg-calm .velg-scanline{display:none}
-.lg-tile{position:relative;display:flex;flex-direction:column;align-items:center;gap:14px;min-width:0;padding:24px 10px 20px;border-radius:14px;border:1px solid var(--border2);background:var(--surface);cursor:pointer;font-family:inherit;transition:background .18s,border-color .18s,transform .18s}
+      <style>{`.lg-calm .velg-banner{background:var(--surface);border:1px solid var(--border2)}
+.lg-calm .velg-banner::before,.lg-calm .velg-mark-wrap::before,.lg-calm .velg-scanline{display:none}
+.lg-calm .velg-mark path:first-child{fill:transparent;stroke:var(--text)}
+.lg-calm .velg-mark circle{fill:var(--surface)}
+.lg-calm .velg-wordmark{color:var(--text)}
+.lg-calm .velg-tagline{color:var(--text2)}
+.lg-calm .velg-dbstatus--disconnected{color:#dc2626}
+.lg-seg{display:inline-flex;padding:4px;border-radius:999px;background:var(--surface2);border:1px solid var(--border2)}
+.lg-seg-btn{border:0;background:transparent;padding:9px clamp(14px,4vw,26px);border-radius:999px;font:inherit;font-size:clamp(13px,3.6vw,15px);font-weight:700;color:var(--text2);cursor:pointer;white-space:nowrap;transition:background .18s,color .18s}
+.lg-seg-btn:not(.on):hover{color:var(--text)}
+.lg-seg-btn.on{background:var(--accent);color:#fff}
+.lg-seg-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.lg-tile{position:relative;display:flex;flex-direction:column;align-items:center;gap:14px;min-width:0;padding:24px 12px 20px;border-radius:14px;border:1px solid var(--border2);background:var(--surface);cursor:pointer;font-family:inherit;text-align:center;transition:background .18s,border-color .18s,transform .18s}
 .lg-ti{display:flex;color:var(--accent);transform:scale(1.5);margin:6px 0 2px}
-.lg-tl{font-size:14px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text)}
+.lg-tl{font-size:15px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--text)}
+.lg-td{font-size:12.5px;font-weight:500;line-height:1.3;color:var(--text3);margin-top:-10px}
 .lg-tile:hover,.lg-tile.on{background:#2b2e3b;border-color:#2b2e3b}
 .lg-tile:hover{transform:translateY(-2px)}
 .lg-tile:hover .lg-tl,.lg-tile.on .lg-tl{color:#fff}
+.lg-tile:hover .lg-td,.lg-tile.on .lg-td{color:#b8b5af}
 .lg-tile.on{border-color:var(--accent)}
 .lg-tile:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.lg-foot{display:flex;justify-content:center;flex-wrap:wrap;gap:6px 22px;margin-top:26px;font-size:14px;font-weight:600;color:var(--text3)}
+.lg-foot{display:flex;justify-content:center;flex-wrap:wrap;gap:6px 24px;margin-top:26px;font-size:15px;font-weight:600;color:var(--text3)}
 .lg-foot a{color:var(--text2);text-decoration:none;border-bottom:1px solid var(--border2);padding-bottom:1px}
 .lg-foot a.lg-foot-main{color:var(--accent);border-bottom-color:rgba(255,122,46,.5)}
 .lg-foot a:hover{color:var(--accent);border-bottom-color:var(--accent)}
 .lg-foot a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
-@media (prefers-reduced-motion:reduce){.lg-tile{transition:none}.lg-tile:hover{transform:none}}`}</style>
+@media (prefers-reduced-motion:reduce){.lg-tile,.lg-seg-btn{transition:none}.lg-tile:hover{transform:none}}`}</style>
       {langs.length>1&&<LangMenu langs={langs} lang={lang} setLang={setLang}/>}
       {/* Management login — its own corner link instead of a tab, so staff find it
           without it competing with the customer-facing tiles. */}
@@ -625,31 +638,28 @@ export function LoginPage({onLogin,t,lang,setLang,loadedSettings,langs=[],wsLogi
           {/* Segmented selector — picks which group's tiles show below, so a
               narrow/mobile screen scrolls through one group at a time instead
               of every group stacked at once. */}
-          <div style={{display:"flex",justifyContent:"center",gap:6,marginBottom:12,flexWrap:"wrap"}}>
-            {TAB_GROUPS.map((g,i)=>(
-              <button key={g.label} onClick={()=>setActiveGroup(i)} style={{
-                padding:"clamp(8px,2.4vw,11px) clamp(10px,3.2vw,24px)",borderRadius:24,whiteSpace:"nowrap",border:"1px solid var(--border2)",
-                cursor:"pointer",fontSize:"clamp(12px,3.6vw,15px)",fontWeight:700,letterSpacing:".02em",
-                background:i===gi?"var(--accent)":"var(--surface)",
-                color:i===gi?"#fff":"var(--text2)",
-                transition:"all .15s",
-              }}>{g.label}</button>
-            ))}
+          <div style={{display:"flex",justifyContent:"center",marginBottom:14}}>
+            <div className="lg-seg" role="tablist">
+              {TAB_GROUPS.map((g,i)=>(
+                <button key={g.label} type="button" role="tab" aria-selected={i===gi} className={"lg-seg-btn"+(i===gi?" on":"")} onClick={()=>setActiveGroup(i)}>{g.label}</button>
+              ))}
+            </div>
           </div>
           <div key={group.label}>
-            <div style={{display:"flex",alignItems:"baseline",gap:8,marginBottom:8,paddingLeft:2}}>
+            <div style={{display:"flex",alignItems:"baseline",gap:8,marginBottom:8,paddingLeft:2,minHeight:14}}>
               {group.sub&&group.tabs.some(tb=>tb.id===hoverTab&&tb.trial)&&<span style={{fontSize:11,color:"var(--text3)",opacity:.7}}>· {group.sub}</span>}
             </div>
             {/* A 1-2 tile group in the same stretching grid as the 3-4 tile
                 groups would blow up into one full-width button — flex+fixed
                 width instead, so a lone tile (Admin, Branch Login) stays the
                 same compact size as everything else instead of stretching. */}
-            <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:12}}>
-              {group.tabs.map(({id,Icon,label})=>(
+            <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:12}}>
+              {group.tabs.map(({id,Icon,label,desc})=>(
                 <button key={id} type="button" className={"lg-tile"+(authTab===id?" on":"")} onClick={()=>switchTab(id)}
                   onMouseEnter={()=>setHoverTab(id)} onMouseLeave={()=>setHoverTab(t=>t===id?"":t)}>
                   <span className="lg-ti"><Icon/></span>
                   <span className="lg-tl">{label}</span>
+                  {desc&&<span className="lg-td">{desc}</span>}
                 </button>
               ))}
             </div>

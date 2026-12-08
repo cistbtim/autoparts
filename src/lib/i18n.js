@@ -133,6 +133,8 @@ export const T = {
     loginLicAgentSub: "Manage licence renewals across all workshops", loginCarSalesSub: "Manage trade-in & used car listings",
     loginShop: "Catalogue", loginWorkshop: "Workshop", loginScrapyard: "Scrapyard", loginStaff: "Staff",
     loginGroupBusiness: "Run Your Own Business", loginGroupStoreWorkshop: "Store & Workshop", loginGroupService: "Service", loginMgmt: "Management", loginGroupBusinessSub: "Free 30-day trial, no credit card", loginGroupOther: "Team & Partners",
+    loginWorkshopDesc: "Repairs & Maintenance", loginScrapyardDesc: "Parts & Recycling", loginSpareShopDesc: "Parts & Accessories", loginShopDesc: "Explore Inventory",
+    loginSupplierDesc: "Your Parts Catalogue", loginCarSalesDesc: "Trade-ins & Used Cars", loginRentalDesc: "Vehicles & Bookings", loginLicAgentDesc: "Licence Renewals",
     loginRental: "Rental", loginRentalSub: "Sign in to your rental business account", registerRental: "Register",
     companyNameHintRental: "Helps identify your account if multiple rental businesses share a username", rentalNameField: "Rental Business Name",
     bookInCar: "Book In Car", searchSpare: "Search Spare", sendBookingLink: "Send Booking Link", inviteWorkshop: "Invite Workshop",

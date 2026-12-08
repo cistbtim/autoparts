@@ -873,7 +873,7 @@ Thank you!`):null;
           {adsHidden
             ? <button onClick={()=>toggleAds(false)} style={{marginLeft:"auto",padding:"5px 12px",border:"1px solid var(--border)",borderRadius:99,background:"var(--surface2)",color:"var(--text3)",fontSize:11,fontWeight:700,cursor:"pointer",whiteSpace:"nowrap"}}>📢 Show ads</button>
             : <div style={{position:"relative",flex:1,minWidth:0}}>
-                <AdBanner ads={ads} page="workshop" userCtx={userCtx} height={140} mobileHeight={112} tabletHeight={90}/>
+                <AdBanner ads={ads} page="workshop" userCtx={userCtx} homeLoc={wsProfile} height={140} mobileHeight={112} tabletHeight={90}/>
                 <button onClick={()=>toggleAds(true)} title="Hide ads while you work (they come back next login)"
                   style={{position:"absolute",top:6,left:6,zIndex:5,padding:"3px 10px",border:"none",borderRadius:99,background:"rgba(0,0,0,.6)",color:"#fff",fontSize:11,fontWeight:700,cursor:"pointer"}}>✕ Hide ads</button>
               </div>}
@@ -13405,7 +13405,7 @@ function WsSpareShopTab({linkedBranch,linkedBranchId,mainBranchId,settings,onPla
 
   return (
     <div>
-      {!(wsProfile?.hide_ads&&subActive)&&<AdBanner ads={ads} page="spareshop" userCtx={userCtx}/>}
+      {!(wsProfile?.hide_ads&&subActive)&&<AdBanner ads={ads} page="spareshop" userCtx={userCtx} homeLoc={wsProfile}/>}
       {lightbox&&<ImgLightbox url={lightbox.url} urls={lightbox.urls} name={lightbox.name} onClose={()=>setLightbox(null)}/>}
       {showUnlock&&(
         <Overlay onClose={()=>{setShowUnlock(false);setUnlockPw("");setUnlockErr("");}}>

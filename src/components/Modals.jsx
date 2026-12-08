@@ -5,7 +5,7 @@ import { createWorker } from "tesseract.js";
 import { api, SUPABASE_URL, SUPABASE_KEY, uploadToStorage } from "../lib/api.js";
 import { C, curSym, getSettings, updateSettings } from "../lib/settings.js";
 import { T, tSt, registerLang } from "../lib/i18n.js";
-import { nameWithTags, fmtAmt, fmtDT, fmtD, makeId, today, toImgUrl, toFullUrl, toLogoUrl, detectGeoLocation, waLink, mailLink, openPartLabelsWindow, openShelfLabelWindow, nemigaVinUrl, isChineseVin, CHINACARMART_URL, workshopRegUrl } from "../lib/helpers.js";
+import { nameWithTags, fmtAmt, fmtDT, fmtD, makeId, today, toImgUrl, toFullUrl, toLogoUrl, detectGeoLocation, getGpsPoint,waLink, mailLink, openPartLabelsWindow, openShelfLabelWindow, nemigaVinUrl, isChineseVin, CHINACARMART_URL, workshopRegUrl } from "../lib/helpers.js";
 import { CAR_MAKES, getCategories, DEFAULT_CATS, getBrands, getRecentLocations, OC } from "../lib/constants.js";
 import { COUNTRIES, getProvinces } from "../lib/geoData.js";
 import { CSS } from "../styles.js";
@@ -293,7 +293,11 @@ export function WorkshopProfilePage({profile,onSave,wsRole="main",wsId,branches=
               <FL label="City & Country"/>
               <button type="button" className="btn btn-ghost btn-xs" disabled={detectingLoc} onClick={async()=>{
                 setDetectingLoc(true);
-                try{const loc=await detectGeoLocation();s("city",loc.city);s("country",loc.country);s("province",loc.province||"");}catch{/* ignore geo detection errors */}
+                try{
+                  const loc=await detectGeoLocation();s("city",loc.city);s("country",loc.country);s("province",loc.province||"");
+                  // Save the exact point only when it came from the phone's GPS — an IP-based point can be 50 km+ wrong
+                  if(loc.gps){s("lat",+(+loc.lat).toFixed(5));s("lon",+(+loc.lon).toFixed(5));}
+                }catch{/* ignore geo detection errors */}
                 setDetectingLoc(false);
               }} style={{fontSize:11,padding:"3px 9px"}}>
                 {detectingLoc?"Detecting...":"📍 Auto-detect"}
@@ -318,6 +322,20 @@ export function WorkshopProfilePage({profile,onSave,wsRole="main",wsId,branches=
               )}
             </div>
             <div style={{fontSize:11,color:"var(--text3)",marginTop:4}}>Province is used to auto-pick your default 🪪 Licence Renewal Agent below</div>
+            <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",marginTop:8,fontSize:12}}>
+              <button type="button" className="btn btn-ghost btn-xs" disabled={detectingLoc} onClick={async()=>{
+                setDetectingLoc(true);
+                try{const p=await getGpsPoint();s("lat",p.lat);s("lon",p.lon);}
+                catch(e){window.alert("Could not get your GPS position: "+(e.message||e)+"\nAllow location for this site and try again while you are at the workshop.");}
+                setDetectingLoc(false);
+              }} style={{fontSize:11,padding:"3px 9px"}}>📌 Set exact workshop point (GPS)</button>
+              {f.lat!=null&&f.lat!==""&&f.lon!=null&&f.lon!==""
+                ? <>
+                    <span style={{color:"var(--green)"}}>✓ Saved point: {(+f.lat).toFixed(4)}, {(+f.lon).toFixed(4)}</span>
+                    <button type="button" className="btn btn-ghost btn-xs" style={{fontSize:11,padding:"2px 8px"}} onClick={()=>{s("lat",null);s("lon",null);}}>Clear</button>
+                  </>
+                : <span style={{color:"var(--text3)"}}>Not set. Press the button while you are at the workshop so nearby ads can find you.</span>}
+            </div>
           </div>
           <div>
             <FL label="Currency"/>
@@ -1464,7 +1482,7 @@ export function SettingsPage({settings,onSave,t,ads=[],adContracts=[],onSaveAd,o
   };
 
   // Ads form state
-  const AD_BLANK={title:"",description:"",image_url:"",link_url:"",cta_text:"Learn More",page:"shop",position:"banner",weather_condition:"any",contract_id:null,duration:6,active:true};
+  const AD_BLANK={title:"",description:"",image_url:"",link_url:"",cta_text:"Learn More",page:"shop",position:"banner",weather_condition:"any",lat:null,lon:null,radius_km:null,contract_id:null,duration:6,active:true};
   const [adForm,setAdForm]=useState(AD_BLANK);
   const [editingAd,setEditingAd]=useState(null);
   const [adImgUploading,setAdImgUploading]=useState(false);
@@ -1940,6 +1958,26 @@ export function SettingsPage({settings,onSave,t,ads=[],adContracts=[],onSaveAd,o
                   </select>
                 </div>
               </div>
+              <div style={{border:"1px solid var(--border)",borderRadius:8,padding:10,marginBottom:8}}>
+                <div style={{fontSize:11,color:"var(--text3)",marginBottom:6}}>📍 Distance Target — show only to users within a radius of a point (leave "Everywhere" for no limit)</div>
+                <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8}}>
+                  <select className="inp" value={adForm.radius_km||""} onChange={e=>af("radius_km",e.target.value?+e.target.value:null)}>
+                    <option value="">🌐 Everywhere</option>
+                    {[5,10,20,50,100,200,500].map(k=><option key={k} value={k}>Within {k} km</option>)}
+                  </select>
+                  <input className="inp" type="number" step="any" placeholder="Latitude" value={adForm.lat??""} onChange={e=>af("lat",e.target.value===""?null:+e.target.value)}/>
+                  <input className="inp" type="number" step="any" placeholder="Longitude" value={adForm.lon??""} onChange={e=>af("lon",e.target.value===""?null:+e.target.value)}/>
+                </div>
+                <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",marginTop:6,fontSize:11}}>
+                  <button type="button" className="btn btn-ghost btn-xs" onClick={async()=>{
+                    try{const p=await getGpsPoint();af("lat",p.lat);af("lon",p.lon);}
+                    catch(e){window.alert("Could not get your GPS position: "+(e.message||e));}
+                  }}>📍 Use my current location</button>
+                  {adForm.radius_km&&(adForm.lat==null||adForm.lon==null)
+                    ? <span style={{color:"var(--red)"}}>⚠ Set the point (latitude and longitude), otherwise this ad shows to everyone.</span>
+                    : <span style={{color:"var(--text3)"}}>Users are placed by their saved workshop point, else their phone GPS. Users with no known position will not see this ad.</span>}
+                </div>
+              </div>
               <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
                 <div>
                   <div style={{fontSize:11,color:"var(--text3)",marginBottom:4}}>📑 Contract</div>
@@ -1995,6 +2033,7 @@ export function SettingsPage({settings,onSave,t,ads=[],adContracts=[],onSaveAd,o
                         <span style={{padding:"1px 7px",borderRadius:4,background:"var(--surface2)",border:"1px solid var(--border)"}}>{ad.position==="banner"?"📢 Banner":"🔲 Grid"}</span>
                         <span style={{padding:"1px 7px",borderRadius:4,background:"var(--surface2)",border:"1px solid var(--border)"}}>{ad.page==="all"?"🌐 All pages":ad.page==="workshop"?"🔧 Workshop":ad.page==="spareshop"?"🏪 Spare Shop":ad.page==="scrapyard"?"🚗 Scrapyard":"🛍️ Shop"}</span>
                         {ad.weather_condition&&ad.weather_condition!=="any"&&<span style={{padding:"1px 7px",borderRadius:4,background:"rgba(96,165,250,.1)",border:"1px solid rgba(96,165,250,.3)",color:"var(--blue)"}}>{ad.weather_condition==="rain"?"🌧 Rain":ad.weather_condition==="hot"?"🌡️ Hot":ad.weather_condition==="cold"?"🧊 Cold":ad.weather_condition==="snow"?"❄️ Snow":ad.weather_condition==="fog"?"🌫 Fog":ad.weather_condition==="clear"?"☀️ Clear":ad.weather_condition}</span>}
+                        {ad.radius_km>0&&<span style={{padding:"1px 7px",borderRadius:4,background:"rgba(251,146,60,.1)",border:"1px solid rgba(251,146,60,.3)",color:"var(--accent)"}}>📍 {ad.radius_km} km</span>}
                         {ad.contract_id&&(()=>{const c=adContracts.find(x=>x.id===ad.contract_id||String(x.id)===String(ad.contract_id));return c?<span style={{padding:"1px 7px",borderRadius:4,background:"rgba(52,211,153,.1)",border:"1px solid rgba(52,211,153,.3)",color:"var(--green)"}}>📑 {c.advertiser_name}</span>:null;})()}
                         {ad.clicks>0&&<span style={{color:"var(--blue)"}}>👆 {ad.clicks} clicks</span>}
                       </div>

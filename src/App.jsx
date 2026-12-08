@@ -9293,6 +9293,8 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
             adContracts={adContracts}
             onSaveAd={async(ad)=>{
               const {id:adId,...adData}=ad;
+              // New ad with no radius: leave the geo columns out so saving works before the SQL for them has been run
+              if(!adId&&(adData.radius_km==null||adData.radius_km==="")){ delete adData.lat; delete adData.lon; delete adData.radius_km; }
               const res=adId?await api.patch("ads","id",adId,adData):await api.insert("ads",{...adData,clicks:0});
               if(res?.code){showToast("Error saving ad: "+(res.message||res.code),"err");return;}
               await api.get("ads","select=*&order=created_at.desc").catch(()=>[]).then(r=>{if(Array.isArray(r))setAds(r);});

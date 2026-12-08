@@ -182,7 +182,7 @@ export const detectGeoLocation = async () => {
     // Still fetch IP for the ip_address field
     let ip = "";
     try { ip = (await (await fetch("https://ipapi.co/json/")).json()).ip || ""; } catch {}
-    return { city, province, country: countryName, countryFull: countryName, lat, lon, ip };
+    return { city, province, country: countryName, countryFull: countryName, lat, lon, ip, gps: true };
   } catch {
     // User denied permission or browser geo failed — fall back to IP-based lookup
     try {
@@ -214,6 +214,26 @@ export const detectGeoLocation = async () => {
     }
   }
 };
+
+// Straight-line distance in km between two lat/lon points (haversine). Returns null if any value is missing.
+export const distanceKm = (lat1, lon1, lat2, lon2) => {
+  const v = [lat1, lon1, lat2, lon2].map(x => (x === null || x === undefined || x === "" ? NaN : +x));
+  if (v.some(Number.isNaN)) return null;
+  const rad = d => d * Math.PI / 180;
+  const [a1, o1, a2, o2] = v;
+  const h = Math.sin(rad(a2 - a1) / 2) ** 2 + Math.cos(rad(a1)) * Math.cos(rad(a2)) * Math.sin(rad(o2 - o1) / 2) ** 2;
+  return 6371 * 2 * Math.asin(Math.min(1, Math.sqrt(h)));
+};
+
+// Quick GPS-only fix (no reverse geocoding) used to fill in a point on a map form.
+export const getGpsPoint = () => new Promise((resolve, reject) => {
+  if (!navigator.geolocation) { reject(new Error("GPS not available")); return; }
+  navigator.geolocation.getCurrentPosition(
+    p => resolve({ lat: +p.coords.latitude.toFixed(5), lon: +p.coords.longitude.toFixed(5) }),
+    e => reject(new Error(e?.message || "Location permission denied")),
+    { timeout: 10000, maximumAge: 60000, enableHighAccuracy: true }
+  );
+});
 
 const WX_CODE = {0:"☀️ Clear",1:"🌤 Mainly clear",2:"⛅ Partly cloudy",3:"☁️ Overcast",45:"🌫 Fog",48:"🌫 Rime fog",51:"🌦 Light drizzle",53:"🌧 Drizzle",55:"🌧 Heavy drizzle",61:"🌧 Light rain",63:"🌧 Rain",65:"🌧 Heavy rain",71:"🌨 Light snow",73:"🌨 Snow",75:"❄️ Heavy snow",80:"🌦 Showers",81:"🌧 Heavy showers",82:"⛈ Violent showers",95:"⛈ Thunderstorm",96:"⛈ Thunderstorm",99:"⛈ Thunderstorm"};
 export const fetchWeather = async (lat, lon) => {

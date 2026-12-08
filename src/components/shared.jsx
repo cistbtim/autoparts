@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, Component } from "react";
 import { createPortal } from "react-dom";
-import { toLogoUrl, extractDriveId, detectGeoLocation, fetchWeather, classifyWeather } from "../lib/helpers.js";
+import { toLogoUrl, extractDriveId, detectGeoLocation, fetchWeather, classifyWeather, distanceKm } from "../lib/helpers.js";
 import { tSt } from "../lib/i18n.js";
 import { api, uploadToStorage } from "../lib/api.js";
 import { decodePDF417fromImage, parseLicenceDisc } from "../lib/barcode.js";
@@ -487,13 +487,18 @@ const getEnvCtx = () => {
       const geo = await detectGeoLocation();
       const wx = geo.lat ? await fetchWeather(geo.lat, geo.lon) : { label:"", code:null, temp:null };
       const weatherCond = classifyWeather(wx.code, wx.temp);
-      return { city:geo.city||"", country:geo.countryFull||geo.country||"", weather:wx.label, weatherCond };
-    } catch { return { city:"", country:"", weather:"", weatherCond:null }; }
+      // Only a real GPS fix is used for radius targeting — IP-based positions can be 50 km+ out.
+      return { city:geo.city||"", country:geo.countryFull||geo.country||"", weather:wx.label, weatherCond,
+        gpsLat:geo.gps?geo.lat:null, gpsLon:geo.gps?geo.lon:null };
+    } catch { return { city:"", country:"", weather:"", weatherCond:null, gpsLat:null, gpsLon:null }; }
   })();
   return _envCtxPromise;
 };
 
-export function AdBanner({ads=[], page="shop", userCtx=null, height=220, mobileHeight=null, tabletHeight=null, staticSlides=[]}) {
+// Ads with lat/lon + radius_km only show to users inside that radius. The user's position is the saved
+// workshop location when there is one (never moves, no permission needed), else the phone's live GPS.
+// No known position → radius ads are hidden; ads without a radius show to everyone as before.
+export function AdBanner({ads=[], page="shop", userCtx=null, height=220, mobileHeight=null, tabletHeight=null, staticSlides=[], homeLoc=null}) {
   const [idx, setIdx] = useState(0);
   const [envCtx, setEnvCtx] = useState(null);
   const [timerKey, setTimerKey] = useState(0);
@@ -506,7 +511,16 @@ export function AdBanner({ads=[], page="shop", userCtx=null, height=220, mobileH
   const weatherCond = envCtx?.weatherCond || null;
 
   // Pool: page-matched, active banners
-  const pool = ads.filter(a=>a.active && (a.page===page||a.page==="all") && a.position==="banner");
+  const homeOk = homeLoc?.lat!=null && homeLoc?.lat!=="" && homeLoc?.lon!=null && homeLoc?.lon!=="";
+  const myLat = homeOk ? +homeLoc.lat : envCtx?.gpsLat;
+  const myLon = homeOk ? +homeLoc.lon : envCtx?.gpsLon;
+  const kmTo = a => distanceKm(myLat, myLon, a.lat, a.lon);
+  const hasRadius = a => a.radius_km>0 && a.lat!=null && a.lon!=null;
+  const inRange = a => { if(!hasRadius(a)) return true; const d=kmTo(a); return d!=null && d<=+a.radius_km; };
+  const pool = ads
+    .filter(a=>a.active && (a.page===page||a.page==="all") && a.position==="banner" && inRange(a))
+    // nearest radius ads first, ads without a radius keep their order after them
+    .sort((a,b)=>(hasRadius(b)?1:0)-(hasRadius(a)?1:0) || (hasRadius(a)&&hasRadius(b)?kmTo(a)-kmTo(b):0));
 
   // When weather is known: show weather-matched ads + "any"/unset ads; sort matched first
   const dbActive = weatherCond

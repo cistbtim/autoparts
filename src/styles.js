@@ -199,10 +199,7 @@ select.inp{cursor:pointer}textarea.inp{resize:vertical;min-height:72px}
 .velg-wordmark{font-family:'Barlow Condensed',sans-serif;font-weight:500;font-size:54px;color:#F2F1ED;letter-spacing:.2px;line-height:1.1}
 .velg-wordmark .velg-vel{font-weight:700;color:#e85d04}
 .velg-tagline{margin-top:4px;font-size:15px;color:#8A9099;font-weight:500;font-family:'DM Sans',sans-serif}
-.velg-side{display:flex;flex-direction:column;align-items:flex-end;justify-content:space-between;gap:12px}
-.velg-langpills{display:flex;gap:4px;padding:4px;border-radius:999px;background:rgba(255,255,255,.07)}
-.velg-langpill{border:none;background:none;cursor:pointer;padding:6px 13px;border-radius:999px;font-size:13px;font-weight:600;color:#9AA1AC;transition:all .15s}
-.velg-langpill.is-active{background:var(--accent);color:#1c2230}
+.velg-side{display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:12px;width:100%}
 .velg-dbstatus{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600}
 .velg-dbdot{width:8px;height:8px;border-radius:50%;display:inline-block}
 .velg-dbstatus--checking{color:#8A9099}

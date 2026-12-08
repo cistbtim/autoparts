@@ -102,7 +102,7 @@ export const ShopLogo = ({settings, size="md", style={}}) => {
   return null;
 };
 
-export const VelGeniusBanner = ({t, langs=[], lang, setLang, dbStatus}={}) => (
+export const VelGeniusBanner = ({t, dbStatus}={}) => (
   <div className="velg-banner">
     <div className="velg-toprow">
       <div className="velg-brand">
@@ -121,18 +121,8 @@ export const VelGeniusBanner = ({t, langs=[], lang, setLang, dbStatus}={}) => (
           <div className="velg-tagline">{t?.appTagline||"One platform for every vehicle need"}</div>
         </div>
       </div>
-      {(langs.length>1||dbStatus)&&(
+      {dbStatus&&(
         <div className="velg-side">
-          {langs.length>1&&(
-            <div className="velg-langpills" role="group" aria-label="Language">
-              {langs.map(l=>(
-                <button key={l.lang} type="button" onClick={()=>setLang(l.lang)} title={l.name}
-                  className={"velg-langpill"+(lang===l.lang?" is-active":"")}>
-                  <Flag flag={l.flag} fallback={l.lang.toUpperCase()}/>
-                </button>
-              ))}
-            </div>
-          )}
           {dbStatus&&(
             <div className={"velg-dbstatus velg-dbstatus--"+dbStatus}>
               <span className="velg-dbdot"/>

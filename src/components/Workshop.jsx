@@ -4012,7 +4012,11 @@ ${lines}
 ${+discount>0?`Discount: -${fmt(discount)}\n`:""}Total: ${fmt(total)}`;
   let copied=false;
   try{ await navigator.clipboard.writeText(text); copied=true; }catch{ /* clipboard blocked — shown below instead */ }
-  window.open("https://share.gemini.google/kb7u5KD9kQJr","_blank","noopener,noreferrer");
+  // A fixed window name makes the browser reuse (and reload) the same Gemini tab instead of piling up
+  // new ones — the nearest a website gets to "close Gemini and open it again". (noopener would force a
+  // brand-new tab every time, so the link to this page is cut after opening instead.)
+  const gem=window.open("https://share.gemini.google/kb7u5KD9kQJr","gemini_quote_check");
+  try{ if(gem) gem.opener=null; }catch{ /* cross-origin, ignore */ }
   if(copied) alert("📋 Quotation copied. Paste it into Gemini."); else window.prompt("Copy this text, then paste it into Gemini:",text);
 }
 

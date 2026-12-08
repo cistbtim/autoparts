@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { api, SUPABASE_URL } from "../lib/api.js";
 import { getSettings } from "../lib/settings.js";
 import { CSS } from "../styles.js";
@@ -93,6 +93,56 @@ function LoginCardShell({authTab, locked, onClose, children}) {
       </div>
       {children}
     </Overlay>
+  );
+}
+
+// Language picker: a dark graphite corner button (same colour as the banner) with a small orange language code,
+// opening a dark list with a tick on the chosen language. Closes on outside click or Escape.
+function LangMenu({langs, lang, setLang, style}) {
+  const [open,setOpen] = useState(false);
+  const box = useRef(null);
+  useEffect(()=>{
+    if(!open) return;
+    const away = e => { if(box.current && !box.current.contains(e.target)) setOpen(false); };
+    const esc = e => { if(e.key==="Escape") setOpen(false); };
+    document.addEventListener("mousedown",away); document.addEventListener("keydown",esc);
+    return ()=>{ document.removeEventListener("mousedown",away); document.removeEventListener("keydown",esc); };
+  },[open]);
+  const cur = langs.find(l=>l.lang===lang) || langs[0];
+  const ico = {width:12,height:12,viewBox:"0 0 24 24",fill:"none",stroke:"currentColor",strokeWidth:2.4,strokeLinecap:"round",strokeLinejoin:"round","aria-hidden":true};
+  const code = (c,on) => ({fontSize:11,fontWeight:700,letterSpacing:".05em",padding:"3px 6px",borderRadius:6,
+    background:"rgba(255,255,255,.10)",color:on?"#ff9a5c":"#b8b5af",minWidth:26,textAlign:"center"});
+  return (
+    <div ref={box} style={{position:"absolute",top:16,left:16,zIndex:20,...style}}>
+      <button type="button" aria-haspopup="listbox" aria-expanded={open} aria-label="Language" onClick={()=>setOpen(o=>!o)}
+        style={{display:"inline-flex",alignItems:"center",gap:9,padding:"6px 12px 6px 7px",borderRadius:10,
+          border:`1px solid ${open?"var(--accent)":"#2b2e3b"}`,background:"#2b2e3b",color:"#f2f1ed",
+          fontSize:13,fontWeight:600,cursor:"pointer",fontFamily:"inherit"}}>
+        <span style={code(cur?.lang,true)}>{(cur?.lang||lang||"").toUpperCase()}</span>
+        {cur?.name||lang}
+        <svg {...ico} style={{transform:open?"rotate(180deg)":"none",transition:"transform .15s",opacity:.8}}><path d="M6 9l6 6 6-6"/></svg>
+      </button>
+      {open&&(
+        <div role="listbox" aria-label="Language" style={{position:"absolute",top:"calc(100% + 6px)",left:0,minWidth:200,padding:6,
+          background:"#2b2e3b",border:"1px solid rgba(255,255,255,.12)",borderRadius:12,boxShadow:"var(--shadow-lg)"}}>
+          {langs.map(l=>{
+            const on = l.lang===lang;
+            return (
+              <button key={l.lang} type="button" role="option" aria-selected={on} onClick={()=>{ setLang(l.lang); setOpen(false); }}
+                style={{display:"flex",alignItems:"center",gap:10,width:"100%",padding:"8px 10px",border:"none",borderRadius:8,
+                  background:on?"rgba(255,255,255,.10)":"transparent",color:on?"#fff":"#d6d3cd",
+                  fontSize:14,fontWeight:on?700:500,textAlign:"left",cursor:"pointer",fontFamily:"inherit"}}
+                onMouseEnter={e=>{ if(!on) e.currentTarget.style.background="rgba(255,255,255,.06)"; }}
+                onMouseLeave={e=>{ if(!on) e.currentTarget.style.background="transparent"; }}>
+                <span style={code(l.lang,on)}>{l.lang.toUpperCase()}</span>
+                <span style={{flex:1}}>{l.name||l.lang}</span>
+                {on&&<svg {...ico} width="14" height="14" style={{color:"#ff9a5c"}}><path d="M20 6L9 17l-5-5"/></svg>}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -523,17 +573,27 @@ export function LoginPage({onLogin,t,lang,setLang,loadedSettings,langs=[],wsLogi
   };
   const companyInpStyle = {...inpStyle, borderColor:"rgba(37,99,235,.25)", background:"rgba(37,99,235,.03)"};
 
-  // Each module gets its own accent tint for the icon badge — small touch,
-  // but it's what turns "8 identical grey boxes" into something that reads
-  // as a deliberately designed set of destinations rather than a plain menu.
-  const TAB_COLORS = {
-    branch:"#60a5fa", workshop:"#ff7a2e", scrapyard:"#a78bfa", customer:"#34d399",
-    supplier:"#c084fc", staff:"#f59e0b", licagent:"#22d3ee", carsales:"#fb923c", rental:"#2dd4bf",
-  };
-
   return (
-    <div style={{background:"radial-gradient(ellipse 900px 500px at 50% -10%, rgba(255,122,46,.10), transparent), var(--bg)",minHeight:"100vh",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:"24px 16px",position:"relative"}}>
+    <div className="lg-calm" style={{background:"var(--bg)",minHeight:"100vh",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:"24px 16px",position:"relative"}}>
       <style>{CSS}</style>
+      {/* Calmer, flatter hero for the login page only: solid graphite (the sidebar colour) instead of a
+          gradient with diagonal stripes, and no animated light line. */}
+      <style>{`.lg-calm .velg-banner{background:#2b2e3b}.lg-calm .velg-banner::before{display:none}.lg-calm .velg-scanline{display:none}
+.lg-tile{position:relative;display:flex;flex-direction:column;align-items:center;gap:14px;min-width:0;padding:24px 10px 20px;border-radius:14px;border:1px solid var(--border2);background:var(--surface);cursor:pointer;font-family:inherit;transition:background .18s,border-color .18s,transform .18s}
+.lg-ti{display:flex;color:var(--accent);transform:scale(1.5);margin:6px 0 2px}
+.lg-tl{font-size:14px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text)}
+.lg-tile:hover,.lg-tile.on{background:#2b2e3b;border-color:#2b2e3b}
+.lg-tile:hover{transform:translateY(-2px)}
+.lg-tile:hover .lg-tl,.lg-tile.on .lg-tl{color:#fff}
+.lg-tile.on{border-color:var(--accent)}
+.lg-tile:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.lg-foot{display:flex;justify-content:center;flex-wrap:wrap;gap:6px 22px;margin-top:26px;font-size:14px;font-weight:600;color:var(--text3)}
+.lg-foot a{color:var(--text2);text-decoration:none;border-bottom:1px solid var(--border2);padding-bottom:1px}
+.lg-foot a.lg-foot-main{color:var(--accent);border-bottom-color:rgba(255,122,46,.5)}
+.lg-foot a:hover{color:var(--accent);border-bottom-color:var(--accent)}
+.lg-foot a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+@media (prefers-reduced-motion:reduce){.lg-tile{transition:none}.lg-tile:hover{transform:none}}`}</style>
+      {langs.length>1&&<LangMenu langs={langs} lang={lang} setLang={setLang}/>}
       {/* Management login — its own corner link instead of a tab, so staff find it
           without it competing with the customer-facing tiles. */}
       {!wsLoginOnly&&!catalogName&&(
@@ -547,8 +607,8 @@ export function LoginPage({onLogin,t,lang,setLang,loadedSettings,langs=[],wsLogi
       <div style={{width:"100%",maxWidth:640}}>
 
         {/* Logo card */}
-        <div style={{borderRadius:16,marginBottom:14,boxShadow:"var(--shadow-lg)"}}>
-          <VelGeniusBanner t={t} langs={langs} lang={lang} setLang={setLang} dbStatus={dbStatus}/>
+        <div style={{borderRadius:14,marginBottom:14}}>
+          <VelGeniusBanner t={t} dbStatus={dbStatus==="disconnected"?"disconnected":null}/>
         </div>
 
         {/* Module tabs — hidden in workshop-only mode, and on a supplier catalogue
@@ -584,30 +644,14 @@ export function LoginPage({onLogin,t,lang,setLang,loadedSettings,langs=[],wsLogi
                 groups would blow up into one full-width button — flex+fixed
                 width instead, so a lone tile (Admin, Branch Login) stays the
                 same compact size as everything else instead of stretching. */}
-            <div style={{display:"flex",gap:12,flexWrap:"wrap",justifyContent:"center"}}>
-              {group.tabs.map(({id,Icon,label})=>{
-                const c = TAB_COLORS[id]||"var(--accent)";
-                const on = authTab===id;
-                return (
-                  <button key={id} onClick={()=>switchTab(id)}
-                    onMouseEnter={()=>setHoverTab(id)} onMouseLeave={()=>setHoverTab(t=>t===id?"":t)}
-                    style={{
-                    padding:"20px 10px",borderRadius:16,width:168,flexShrink:0,
-                    border:`1.5px solid ${on?c:"var(--border2)"}`,
-                    cursor:"pointer",
-                    background:"var(--surface)",
-                    boxShadow:on?`0 6px 18px ${c}33`:"var(--shadow)",
-                    display:"flex",flexDirection:"column",alignItems:"center",gap:10,
-                    transition:"all .15s",
-                  }}>
-                    <div style={{width:52,height:52,borderRadius:15,display:"flex",alignItems:"center",justifyContent:"center",
-                      background:`${c}1c`,color:c}}>
-                      <span style={{display:"flex",transform:"scale(1.4)"}}><Icon/></span>
-                    </div>
-                    <span style={{fontSize:14,fontWeight:700,letterSpacing:".04em",textTransform:"uppercase",color:on?c:"var(--text2)"}}>{label}</span>
-                  </button>
-                );
-              })}
+            <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:12}}>
+              {group.tabs.map(({id,Icon,label})=>(
+                <button key={id} type="button" className={"lg-tile"+(authTab===id?" on":"")} onClick={()=>switchTab(id)}
+                  onMouseEnter={()=>setHoverTab(id)} onMouseLeave={()=>setHoverTab(t=>t===id?"":t)}>
+                  <span className="lg-ti"><Icon/></span>
+                  <span className="lg-tl">{label}</span>
+                </button>
+              ))}
             </div>
           </div>
         </div>
@@ -1160,24 +1204,12 @@ export function LoginPage({onLogin,t,lang,setLang,loadedSettings,langs=[],wsLogi
 
         </LoginCardShell>
 
-        {/* Footer — pill links, big enough to notice (was 11px grey text) */}
-        {(()=>{
-          const pill={display:"inline-flex",alignItems:"center",gap:7,padding:"9px 16px",borderRadius:999,border:"1.5px solid var(--border2)",background:"var(--surface)",color:"var(--text)",fontSize:14,fontWeight:600,cursor:"pointer",textDecoration:"none",boxShadow:"0 1px 3px rgba(0,0,0,.06)"};
-          const ico={width:16,height:16,viewBox:"0 0 24 24",fill:"none",stroke:"currentColor",strokeWidth:2,strokeLinecap:"round",strokeLinejoin:"round"};
-          return(
-            <div style={{display:"flex",justifyContent:"center",gap:10,marginTop:22,flexWrap:"wrap"}}>
-              <a href={helpUrl()} style={{...pill,color:"var(--accent)",borderColor:"rgba(255,122,46,.5)"}} title="Search tutorials and learn how to use VelGenius">
-                <svg {...ico}><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>{t.loginTutorials||"Tutorials"}
-              </a>
-              <span style={pill} onClick={()=>{}}>
-                <svg {...ico}><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>{t.loginHelpDesk||"Help Desk"}
-              </span>
-              <span style={pill} onClick={()=>{}}>
-                <svg {...ico}><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>{t.loginSecurityPolicy||"Security Policy"}
-              </span>
-            </div>
-          );
-        })()}
+        {/* Footer — plain text links (the three white pills were heavy and looked like buttons for dead links) */}
+        <div className="lg-foot">
+          <a href={helpUrl()} title="Search tutorials and learn how to use VelGenius" className="lg-foot-main">{t.loginTutorials||"Tutorials"}</a>
+          <span>{t.loginHelpDesk||"Help Desk"}</span>
+          <span>{t.loginSecurityPolicy||"Security Policy"}</span>
+        </div>
 
       </div>
     </div>

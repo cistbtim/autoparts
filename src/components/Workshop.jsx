@@ -3981,6 +3981,41 @@ const makePartSku = (name) => {
   return `ws-${abbr}-${rand}`;
 };
 
+// Copies a quotation-check question to the clipboard and opens Gemini (the user pastes it there).
+// Nothing is sent from the app, and the customer's name, phone, reg and the shop's cost prices are left out.
+async function askGeminiToCheckQuote({job,rows,total,discount,settings}){
+  const C=curSym(settings?.currency||getSettings().currency);
+  const fmt=v=>`${C} ${(+v||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}`;
+  // Group like the quotation does: by category (part_type), labour/other rows without one go last
+  const groups=[];
+  rows.forEach(i=>{
+    const name=(i.part_type||"").trim()||(i.type==="part"?"Parts":"Labour / other");
+    let g=groups.find(x=>x.name===name); if(!g){ g={name,rows:[]}; groups.push(g); }
+    g.rows.push(i);
+  });
+  const lines=groups.map(g=>`${g.name} (${g.rows.length} item${g.rows.length!==1?"s":""}), subtotal ${fmt(g.rows.reduce((s,i)=>s+(+i.total||0),0))}:\n`+
+    g.rows.map(i=>`  - ${i.description||"(no description)"} — qty ${i.qty||1} × ${fmt(i.unit_price)} = ${fmt(i.total)}`).join("\n")).join("\n");
+  const car=[job.vehicle_year,job.vehicle_make,job.vehicle_model].filter(Boolean).join(" ")||"(not stated)";
+  const text=
+`Please check this car repair quotation.${settings?.country?` Prices are in ${settings?.country} (${C}).`:""}
+1. Check the quantities, category subtotals and the total add up (no item short on the quotation).
+2. Tell me which items look overcharged or too cheap, and which look unnecessary for the complaint.
+3. Tell me what may be missing or short for this repair (for example parts that are normally replaced together, gaskets, seals, oil, coolant, labour, alignment, diagnosis time).
+4. Then give me a clear list titled "Items I should add to the quotation": for each one write the item name, quantity, why it is needed, and an estimated price${C?` in ${C}`:""}, so I can add it straight onto the quotation.
+Answer with a short summary and bullet points.
+
+Vehicle: ${car}${job.mileage?`, ${job.mileage} km`:""}
+Complaint / work requested: ${job.complaint||"(not stated)"}
+
+Quotation items:
+${lines}
+${+discount>0?`Discount: -${fmt(discount)}\n`:""}Total: ${fmt(total)}`;
+  let copied=false;
+  try{ await navigator.clipboard.writeText(text); copied=true; }catch{ /* clipboard blocked — shown below instead */ }
+  window.open("https://share.gemini.google/kb7u5KD9kQJr","_blank","noopener,noreferrer");
+  if(copied) alert("📋 Quotation copied. Paste it into Gemini."); else window.prompt("Copy this text, then paste it into Gemini:",text);
+}
+
 // Quick quantity picks for the Send to Supplier parts list — includes common
 // engine cylinder counts (3/4/6/8) since spark plugs, injectors, coils etc.
 // are usually needed "one per cylinder". current is folded in too, in case a
@@ -9232,6 +9267,11 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
               <button onClick={()=>setSupplierModal(true)} style={{display:"flex",alignItems:"center",justifyContent:"center",gap:6,padding:"9px 12px",borderRadius:10,border:"1px solid rgba(37,211,102,.3)",background:"rgba(37,211,102,.08)",color:"#25D366",fontWeight:700,fontSize:12,cursor:"pointer"}}>
                 📤 {t.wsqtSendQuote}
               </button>
+              {wsRole!=="mechanic"&&items.length>0&&(
+                <button onClick={()=>askGeminiToCheckQuote({job,rows:items,total:items.reduce((n,i)=>n+(+i.total||0),0),discount:0,settings})} title="Copy these job parts as a question and open Gemini to check for overcharge or missing items" style={{display:"flex",alignItems:"center",justifyContent:"center",gap:6,padding:"9px 12px",borderRadius:10,border:"1px solid rgba(66,133,244,.35)",background:"rgba(66,133,244,.08)",color:"#4285f4",fontWeight:700,fontSize:12,cursor:"pointer"}}>
+                  🤖 Check with Gemini
+                </button>
+              )}
               {/* Seeing what a supplier quoted back, and placing the order against it, are
                   both money-sensitive — kept out of the mechanic tier same as the customer
                   quote/invoice screens elsewhere in this file. Sending the initial parts
@@ -9388,40 +9428,8 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
           {/* Actions */}
           <div style={{display:"flex",gap:6,flexWrap:"wrap",borderTop:"1px solid var(--border)",paddingTop:10}}>
             <button className="btn btn-ghost btn-sm" onClick={()=>printWorkshopQuote(job,items,quote,settings,vehiclePhotos,false,vehicles,parts)}>🖨️ {t.wsqtPrintPdf}</button>
-            {/* Copies a ready-made question to the clipboard and opens Gemini; the user pastes it themselves.
-                Nothing is sent from here, and the customer's name, phone and reg are left out. */}
-            <button className="btn btn-ghost btn-sm" title="Copy this quotation as a question and open Gemini to check for overcharge or missing items" onClick={async()=>{
-              const C=curSym(settings.currency||getSettings().currency);
-              const fmt=v=>`${C} ${(+v||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}`;
-              // Group like the quotation does: by category (part_type), labour/other rows without one go last
-              const groups=[];
-              quoteSendItems.forEach(i=>{
-                const name=(i.part_type||"").trim()||(i.type==="part"?"Parts":"Labour / other");
-                let g=groups.find(x=>x.name===name); if(!g){ g={name,rows:[]}; groups.push(g); }
-                g.rows.push(i);
-              });
-              const lines=groups.map(g=>`${g.name} (${g.rows.length} item${g.rows.length!==1?"s":""}), subtotal ${fmt(g.rows.reduce((s,i)=>s+(+i.total||0),0))}:\n`+
-                g.rows.map(i=>`  - ${i.description||"(no description)"} — qty ${i.qty||1} × ${fmt(i.unit_price)} = ${fmt(i.total)}`).join("\n")).join("\n");
-              const car=[job.vehicle_year,job.vehicle_make,job.vehicle_model].filter(Boolean).join(" ")||"(not stated)";
-              const text=
-`Please check this car repair quotation.${settings.country?` Prices are in ${settings.country} (${C}).`:""}
-1. Check the quantities, category subtotals and the total add up (no item short on the quotation).
-2. Tell me which items look overcharged or too cheap, and which look unnecessary for the complaint.
-3. Tell me what may be missing or short for this repair (for example parts that are normally replaced together, gaskets, seals, oil, coolant, labour, alignment, diagnosis time).
-4. Then give me a clear list titled "Items I should add to the quotation": for each one write the item name, quantity, why it is needed, and an estimated price${C?` in ${C}`:""}, so I can add it straight onto the quotation.
-Answer with a short summary and bullet points.
-
-Vehicle: ${car}${job.mileage?`, ${job.mileage} km`:""}
-Complaint / work requested: ${job.complaint||"(not stated)"}
-
-Quotation items:
-${lines}
-${+quote.discount_amount>0?`Discount: -${fmt(quote.discount_amount)}\n`:""}Total: ${fmt(quote.total)}`;
-              let copied=false;
-              try{ await navigator.clipboard.writeText(text); copied=true; }catch{ /* clipboard blocked — shown below instead */ }
-              window.open("https://share.gemini.google/kb7u5KD9kQJr","_blank","noopener,noreferrer");
-              if(copied) alert("📋 Quotation copied. Paste it into Gemini."); else window.prompt("Copy this text, then paste it into Gemini:",text);
-            }}>🤖 Check with Gemini</button>
+            {/* Copies a ready-made question to the clipboard and opens Gemini; the user pastes it themselves. */}
+            <button className="btn btn-ghost btn-sm" title="Copy this quotation as a question and open Gemini to check for overcharge or missing items" onClick={()=>askGeminiToCheckQuote({job,rows:quoteSendItems,total:quote.total,discount:quote.discount_amount,settings})}>🤖 Check with Gemini</button>
             {/* Send Customer Quotation — prominent green button */}
             {(quote.quote_phone||job.customer_phone||quote.quote_email||job.customer_email)&&quote.status!=="converted"&&(
               <button className="btn btn-sm" style={{background:"#0f766e",color:"#fff",border:"none",fontWeight:700,flex:1,minWidth:160}}

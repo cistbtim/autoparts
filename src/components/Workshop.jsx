@@ -9947,7 +9947,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
           existingRequests={localShopRequests}
           parts={parts}
           settings={settings}
-          onSend={async(data)=>{ await onSaveWsShopRequest(data); advanceJobStatus("Quoting"); await refreshLocalShopRequests(); setWsShopReqModal(false); }}
+          onSend={async(data)=>{ await onSaveWsShopRequest(data); advanceJobStatus("In Progress"); await refreshLocalShopRequests(); setWsShopReqModal(false); }}
           onRefresh={async()=>{ if(onRefresh) await onRefresh(); await refreshLocalShopRequests(); }}
           onClose={()=>setWsShopReqModal(false)}/>
       )}
@@ -10691,14 +10691,14 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
             history={wsRole==="mechanic"?[]:wsSupplierRequests.filter(r=>r.job_id===job.id)}
             quotes={wsRole==="mechanic"?[]:wsSupplierQuotes.filter(q=>q.job_id===job.id)}
             sqReplies={wsRole==="mechanic"?[]:sqReplies}
-            onLogSend={onSaveWsSupplierRequest?(data)=>{onSaveWsSupplierRequest(data);advanceJobStatus("Quoting");}:undefined}
+            onLogSend={onSaveWsSupplierRequest?(data)=>{onSaveWsSupplierRequest(data);advanceJobStatus("In Progress");}:undefined}
             onDeleteSend={wsRole==="mechanic"?undefined:onDeleteWsSupplierRequest}
             onSaveQuote={wsRole==="mechanic"?undefined:onSaveWsSupplierQuote}
             onSaveItem={onSaveItem}
             onDeleteItem={onDeleteItem}
             onSaveWsStock={onSaveWsStock}
             onSaveWsSupplier={onSaveWsSupplier}
-            onGenerateLink={onGenerateWsQuoteLink?(info,linkItems)=>onGenerateWsQuoteLink(info,linkItems).then(url=>{advanceJobStatus("Quoting");return url;}):undefined}
+            onGenerateLink={onGenerateWsQuoteLink?(info,linkItems)=>onGenerateWsQuoteLink(info,linkItems).then(url=>{advanceJobStatus("In Progress");return url;}):undefined}
             onCreatePO={wsRole==="mechanic"?undefined:(onSaveWsPurchaseOrder?(poData)=>{onSaveWsPurchaseOrder(poData,poData.items||[]);advanceJobStatus("Ordered");setSupplierModal(false);if(onViewPurchaseOrders)onViewPurchaseOrders();}:undefined)}
             onClose={()=>setSupplierModal(false)}/>
         </Overlay>

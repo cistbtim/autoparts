@@ -5631,7 +5631,8 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
     catch{ return new Set(); }
   };
   const [quoteExcluded,   setQuoteExcluded]   = useState(()=>excludedFromQuote(quote));
-  const [showSelOnly,     setShowSelOnly]     = useState(false);   // list view: hide unticked rows
+  const [showSelOnly,     setShowSelOnly]     = useState(false);
+  const [viewGroup,       setViewGroup]       = useState(null);    // list view: show only this work group ("" = ungrouped)   // list view: hide unticked rows
   // Re-sync on reload, job switch, or after the quote is saved (component instance is reused, no remount)
   useEffect(()=>{ setQuoteExcluded(excludedFromQuote(quote)); },[job.id,quote?.selected_item_ids]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(()=>{ if(pendingPayModal&&invoice){ setPendingPayModal(false); setPaymentModal(true); } },[invoice,pendingPayModal]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -8766,6 +8767,20 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
               </button>
             </div>
           </div>
+          {/* Work-group filter chips */}
+          {(()=>{
+            const gOf=i=>((grpOv[i.id]?.work_group ?? i.work_group)||"").trim();
+            const names=[...new Set(items.map(gOf).filter(Boolean))];
+            if(!names.length) return null;
+            const ungrouped=items.filter(i=>!gOf(i)).length;
+            const chip=(key,label,n)=>{ const on=viewGroup===key; return <button key={String(key)} type="button" onClick={()=>setViewGroup(on?null:key)}
+              style={{flexShrink:0,padding:"5px 12px",borderRadius:99,border:`1px solid ${on?"#9d174d":"var(--border2)"}`,background:on?"#9d174d":"var(--surface2)",color:on?"#fff":"var(--text)",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>{label} <span style={{opacity:.7,fontWeight:500}}>{n}</span></button>; };
+            return <div style={{display:"flex",gap:6,overflowX:"auto",padding:"8px 12px",background:"var(--surface)",borderBottom:"1px solid var(--border)"}}>
+              <button type="button" onClick={()=>setViewGroup(null)} style={{flexShrink:0,padding:"5px 12px",borderRadius:99,border:`1px solid ${viewGroup===null?"var(--accent)":"var(--border2)"}`,background:viewGroup===null?"var(--accent)":"var(--surface2)",color:viewGroup===null?"#fff":"var(--text)",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>All <span style={{opacity:.7,fontWeight:500}}>{items.length}</span></button>
+              {names.map(n=>chip(n,"🗂 "+n,items.filter(i=>gOf(i)===n).length))}
+              {ungrouped>0&&chip("","Other",ungrouped)}
+            </div>;
+          })()}
           {/* Items body */}
           <div style={{background:"var(--surface)"}}>
           {(()=>{
@@ -8776,7 +8791,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
             const origIndexOf = new Map(items.map((it,i)=>[it.id,i]));
             const effOrder = it => sortOverrides[it.id] ?? (it.sort_order!=null ? +it.sort_order : origIndexOf.get(it.id));
             const allOrdered = items.map(i=>grpOv[i.id]?{...i,...grpOv[i.id]}:i).sort((a,b)=>effOrder(a)-effOrder(b));
-            const orderedItems = showSelOnly ? allOrdered.filter(i=>!quoteExcluded.has(i.id)) : allOrdered;
+            const orderedItems = allOrdered.filter(i=>(!showSelOnly||!quoteExcluded.has(i.id)) && (viewGroup===null||(i.work_group||"").trim()===viewGroup));
             // Work groups (custom "pieces of work"); items without one fall into the Part / Labour sections as before
             const grpOf = i => (i.work_group||"").trim();
             const groupNames = [...new Set(orderedItems.map(grpOf).filter(Boolean))];

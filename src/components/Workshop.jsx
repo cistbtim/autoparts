@@ -5631,6 +5631,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
     catch{ return new Set(); }
   };
   const [quoteExcluded,   setQuoteExcluded]   = useState(()=>excludedFromQuote(quote));
+  const [showSelOnly,     setShowSelOnly]     = useState(false);   // list view: hide unticked rows
   // Re-sync on reload, job switch, or after the quote is saved (component instance is reused, no remount)
   useEffect(()=>{ setQuoteExcluded(excludedFromQuote(quote)); },[job.id,quote?.selected_item_ids]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(()=>{ if(pendingPayModal&&invoice){ setPendingPayModal(false); setPaymentModal(true); } },[invoice,pendingPayModal]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -8743,7 +8744,8 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
               {items.length>0&&(
                 <span style={{fontSize:11,color:"rgba(255,255,255,.6)",fontWeight:600}}>
                   {quoteItems.length}/{items.length}
-                  {quoteExcluded.size>0&&<span onClick={()=>setQuoteExcluded(new Set())} style={{color:"#fbbf24",cursor:"pointer",marginLeft:6,textDecoration:"underline"}}>select all</span>}
+                  <span onClick={()=>setQuoteExcluded(new Set())} style={{color:"#fbbf24",cursor:"pointer",marginLeft:8,textDecoration:"underline"}}>All</span>
+                  <span onClick={()=>setQuoteExcluded(new Set(items.map(i=>i.id)))} style={{color:"#fbbf24",cursor:"pointer",marginLeft:8,textDecoration:"underline"}}>None</span>
                 </span>
               )}
             </div>
@@ -8753,6 +8755,10 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
               {!itemsLocked&&items.length>0&&<button className="btn btn-sm" onClick={()=>setGrpModal(true)} title="Group items by piece of work" style={{background:"#9d174d",color:"#fff",border:"1px solid #f472b6",borderRadius:8,fontWeight:700,fontSize:12}}>🗂 Groups</button>}
               {!itemsLocked&&<button className="btn btn-sm" onClick={()=>setAddingItem("combo")} style={{background:"rgba(251,191,36,.25)",color:"#fff",border:"1px solid rgba(251,191,36,.5)",borderRadius:8,fontWeight:700,fontSize:12}}>⚡ {t.wsqtCombo||"Combo"}</button>}
               {itemsLocked&&!!invoice&&<span title="Delete the invoice to edit these items" style={{fontSize:11,fontWeight:700,color:"rgba(255,255,255,.85)",background:"rgba(0,0,0,.2)",borderRadius:8,padding:"6px 10px",display:"flex",alignItems:"center",gap:5}}>🔒 Invoiced</span>}
+              {items.length>0&&<button className="btn btn-sm" onClick={()=>setShowSelOnly(v=>!v)} title="Show only the ticked items"
+                style={{background:showSelOnly?"rgba(251,191,36,.35)":"rgba(255,255,255,.15)",color:"#fff",border:`1px solid ${showSelOnly?"rgba(251,191,36,.7)":"rgba(255,255,255,.3)"}`,borderRadius:8,fontWeight:700,fontSize:12}}>
+                ☑ {showSelOnly?"Selected only":"Show selected"}
+              </button>}
               <button className="btn btn-sm" onClick={toggleHideCosts}
                 title={hideCosts?"Costs & markup hidden — click to show":"Hide costs & markup (customer mode)"}
                 style={{background:hideCosts?"rgba(248,113,113,.3)":"rgba(255,255,255,.15)",color:"#fff",border:`1px solid ${hideCosts?"rgba(248,113,113,.6)":"rgba(255,255,255,.3)"}`,borderRadius:8,fontWeight:700,fontSize:12}}>
@@ -8769,11 +8775,15 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
             // only items the user has actually reordered get a real sort_order value.
             const origIndexOf = new Map(items.map((it,i)=>[it.id,i]));
             const effOrder = it => sortOverrides[it.id] ?? (it.sort_order!=null ? +it.sort_order : origIndexOf.get(it.id));
-            const orderedItems = items.map(i=>grpOv[i.id]?{...i,...grpOv[i.id]}:i).sort((a,b)=>effOrder(a)-effOrder(b));
+            const allOrdered = items.map(i=>grpOv[i.id]?{...i,...grpOv[i.id]}:i).sort((a,b)=>effOrder(a)-effOrder(b));
+            const orderedItems = showSelOnly ? allOrdered.filter(i=>!quoteExcluded.has(i.id)) : allOrdered;
             // Work groups (custom "pieces of work"); items without one fall into the Part / Labour sections as before
             const grpOf = i => (i.work_group||"").trim();
             const groupNames = [...new Set(orderedItems.map(grpOf).filter(Boolean))];
             const groupItems = g => orderedItems.filter(i=>grpOf(i)===g);
+            // Tick / untick every item of a group for the quote (uses ALL items, even when the list is filtered)
+            const groupSelState = g => { const ids=allOrdered.filter(i=>grpOf(i)===g).map(i=>i.id); const on=ids.filter(id=>!quoteExcluded.has(id)).length; return {ids,on}; };
+            const toggleGroupSel = g => { const {ids,on}=groupSelState(g); setQuoteExcluded(prev=>{const n=new Set(prev); if(on===ids.length) ids.forEach(id=>n.add(id)); else ids.forEach(id=>n.delete(id)); return n;}); };
             const setGroupDone = (g,done) => applyGroupChanges(groupItems(g).map(i=>({id:i.id,group_done:done}))).catch(e=>alert(e.message));
             const partItems=orderedItems.filter(i=>i.type!=="labour"&&!grpOf(i));
             const labourItems=orderedItems.filter(i=>i.type==="labour"&&!grpOf(i));
@@ -9055,8 +9065,9 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
                   const gi=groupItems(g); const sub=gi.reduce((s,i)=>s+(+i.total||0),0); const done=gi.every(i=>i.group_done);
                   return [
                     <div key={"gh-"+g} style={{padding:"8px 16px",background:done?"#475569":"#9d174d",color:"#fff",borderLeft:`3px solid ${done?"#94a3b8":"#f472b6"}`,display:"flex",alignItems:"center",gap:10,fontSize:13,fontWeight:700}}>
-                      <input type="checkbox" checked={done} disabled={wsLocked} onChange={()=>setGroupDone(g,!done)} title="Mark this work as done" style={{width:18,height:18,accentColor:"var(--green)",cursor:wsLocked?"default":"pointer",flexShrink:0}}/>
-                      <span style={{flex:1,minWidth:0,textDecoration:done?"line-through":"none",opacity:done?.7:1}}>🗂 {g} <span style={{fontWeight:400,color:"rgba(255,255,255,.8)",marginLeft:4,fontSize:11}}>{gi.length} item{gi.length!==1?"s":""}</span></span>
+                      {(()=>{const {ids,on}=groupSelState(g); return <input type="checkbox" checked={on===ids.length} ref={el=>{if(el)el.indeterminate=on>0&&on<ids.length;}} onChange={()=>toggleGroupSel(g)} title="Select / unselect all items in this group" style={{width:18,height:18,accentColor:"#60a5fa",cursor:"pointer",flexShrink:0}}/>;})()}
+                      <span style={{flex:1,minWidth:0,textDecoration:done?"line-through":"none",opacity:done?.7:1}}>🗂 {g} <span style={{fontWeight:400,color:"rgba(255,255,255,.8)",marginLeft:4,fontSize:11}}>{groupSelState(g).on}/{groupSelState(g).ids.length} selected</span></span>
+                      <label title="Mark this work as done" style={{display:"flex",alignItems:"center",gap:3,fontSize:11,fontWeight:600,cursor:wsLocked?"default":"pointer"}}><input type="checkbox" checked={done} disabled={wsLocked} onChange={()=>setGroupDone(g,!done)} style={{width:15,height:15,accentColor:"var(--green)"}}/>Done</label>
                       {done&&<span style={{fontSize:11,color:"#fff"}}>✅ Done</span>}
                       <span style={{fontFamily:"Rajdhani,sans-serif",color:"#fff",fontSize:14}}>{fmtAmt(sub)}</span>
                     </div>,
@@ -9098,13 +9109,13 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
                     return [
                       <tr key={"gh-"+g} style={{background:done?"#475569":"#9d174d"}}>
                         <td colSpan={9} style={{padding:"8px 12px",borderBottom:`1px solid ${done?"#94a3b8":"#f472b6"}`,borderLeft:`3px solid ${done?"#94a3b8":"#f472b6"}`}}>
-                          <label style={{display:"flex",alignItems:"center",gap:10,fontWeight:700,fontSize:13,color:"#fff",cursor:wsLocked?"default":"pointer"}}>
-                            <input type="checkbox" checked={done} disabled={wsLocked} onChange={()=>setGroupDone(g,!done)} title="Mark this work as done" style={{width:16,height:16,accentColor:"var(--green)"}}/>
+                          <div style={{display:"flex",alignItems:"center",gap:10,fontWeight:700,fontSize:13,color:"#fff"}}>
+                            {(()=>{const {ids,on}=groupSelState(g); return <input type="checkbox" checked={on===ids.length} ref={el=>{if(el)el.indeterminate=on>0&&on<ids.length;}} onChange={()=>toggleGroupSel(g)} title="Select / unselect all items in this group" style={{width:16,height:16,accentColor:"#60a5fa",cursor:"pointer"}}/>;})()}
                             <span style={{textDecoration:done?"line-through":"none",opacity:done?.7:1}}>🗂 {g}</span>
-                            <span style={{fontWeight:400,color:"rgba(255,255,255,.8)",fontSize:11}}>{gi.length} item{gi.length!==1?"s":""}</span>
-                            {done&&<span style={{fontSize:11,color:"#fff"}}>✅ Done</span>}
+                            <span style={{fontWeight:400,color:"rgba(255,255,255,.8)",fontSize:11}}>{groupSelState(g).on}/{groupSelState(g).ids.length} selected</span>
+                            <label title="Mark this work as done" style={{display:"flex",alignItems:"center",gap:4,fontSize:11,fontWeight:600,cursor:wsLocked?"default":"pointer"}}><input type="checkbox" checked={done} disabled={wsLocked} onChange={()=>setGroupDone(g,!done)} style={{width:14,height:14,accentColor:"var(--green)"}}/>{done?"✅ Done":"Done"}</label>
                             <span style={{marginLeft:"auto",fontFamily:"Rajdhani,sans-serif",fontSize:14}}>{fmtAmt(sub)}</span>
-                          </label>
+                          </div>
                         </td>
                       </tr>,
                       ...gi.map((it,idx)=>desktopRow(it,idx,gi.length)),

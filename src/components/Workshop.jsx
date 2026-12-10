@@ -5169,7 +5169,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
   const [editJob,      setEditJob]      = useState(false);
   const [addingItem,   setAddingItem]   = useState(null); // null | 'part' | 'labour' | 'combo'
   // Privacy mode — hide cost prices & markup while a customer is watching the screen
-  const [hideCosts,    setHideCosts]    = useState(()=>{try{return localStorage.getItem("ws_hide_costs")==="1";}catch{return false;}});
+  const [hideCosts,    setHideCosts]    = useState(()=>{try{return localStorage.getItem("ws_hide_costs")!=="0";}catch{return true;}});
   const toggleHideCosts=()=>setHideCosts(v=>{const n=!v;try{localStorage.setItem("ws_hide_costs",n?"1":"0");}catch{/* private mode */}return n;});
   const [creatingInv,  setCreatingInv]  = useState(false);
   const [editingInv,   setEditingInv]   = useState(false);
@@ -8752,6 +8752,10 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
                   {quoteItems.length}/{items.length}
                   <span onClick={()=>setQuoteExcluded(new Set())} style={{color:"#fbbf24",cursor:"pointer",marginLeft:8,textDecoration:"underline"}}>All</span>
                   <span onClick={()=>setQuoteExcluded(new Set(items.map(i=>i.id)))} style={{color:"#fbbf24",cursor:"pointer",marginLeft:8,textDecoration:"underline"}}>None</span>
+                  <span onClick={toggleHideCosts} role="button" title={hideCosts?"Basic view — click for Full view (supplier prices & costs)":"Full view — click for Basic view"}
+                    style={{marginLeft:12,cursor:"pointer",fontWeight:700,padding:"2px 9px",borderRadius:99,color:"#fff",background:hideCosts?"rgba(248,113,113,.45)":"rgba(52,211,153,.35)",border:`1px solid ${hideCosts?"rgba(248,113,113,.8)":"rgba(52,211,153,.7)"}`}}>
+                    {hideCosts?"▫️ Basic view":"▪️ Full view"}
+                  </span>
                 </span>
               )}
             </div>
@@ -8765,11 +8769,6 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
                 style={{background:showSelOnly?"rgba(251,191,36,.35)":"rgba(255,255,255,.15)",color:"#fff",border:`1px solid ${showSelOnly?"rgba(251,191,36,.7)":"rgba(255,255,255,.3)"}`,borderRadius:8,fontWeight:700,fontSize:12}}>
                 ☑ {showSelOnly?"Selected only":"Show selected"}
               </button>}
-              <button className="btn btn-sm" onClick={toggleHideCosts}
-                title={hideCosts?"Costs & markup hidden — click to show":"Hide costs & markup (customer mode)"}
-                style={{background:hideCosts?"rgba(248,113,113,.3)":"rgba(255,255,255,.15)",color:"#fff",border:`1px solid ${hideCosts?"rgba(248,113,113,.6)":"rgba(255,255,255,.3)"}`,borderRadius:8,fontWeight:700,fontSize:12}}>
-                {hideCosts?"🙈":"👁"}
-              </button>
             </div>
           </div>
           {/* Work-group filter chips */}
@@ -9327,6 +9326,11 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
         </div>{/* end outer card */}
           </>);
         })()}
+        {(+job.deposit_paid||0)>0&&!quotes.some(q=>(+q.deposit_paid||0)>0)&&(
+          <div style={{marginBottom:10,padding:"8px 12px",borderRadius:8,background:"rgba(52,211,153,.12)",border:"1px solid rgba(52,211,153,.3)",fontSize:12,color:"var(--text2)"}}>
+            💰 <strong style={{color:"var(--green)"}}>Deposit kept: {fmtAmt(job.deposit_paid)}</strong>{[job.deposit_method,job.deposit_date&&String(job.deposit_date).slice(0,10),job.deposit_ref].filter(Boolean).length>0&&<> · {[job.deposit_method,job.deposit_date&&String(job.deposit_date).slice(0,10),job.deposit_ref].filter(Boolean).join(" · ")}</>} — added automatically to the next quotation.
+          </div>
+        )}
         {/* Quote selector — only shown once a job has more than one saved quotation */}
         {quotes.length>1&&(
           <div style={{display:"flex",gap:6,flexWrap:"wrap",alignItems:"center",marginBottom:8}}>
@@ -9590,8 +9594,8 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
             {!wsLocked&&!invoice&&quote.status==="accepted"&&(
               <button className="btn btn-primary btn-sm" onClick={()=>{ setQuoteSrcForInv(quote); setCreatingInv(true); }}>🧾 {t.wsqtConvertInv}</button>
             )}
-            {!wsLocked&&<button className="btn btn-ghost btn-xs" style={{color:"var(--red)",marginLeft:"auto"}}
-              onClick={()=>setDeletingQuote(true)}>🗑️</button>}
+            {!wsLocked&&<button className="btn btn-xs" style={{color:"var(--red)",marginLeft:"auto",border:"1px solid var(--red)",background:"transparent",fontWeight:700}}
+              onClick={()=>setDeletingQuote(true)}>🗑️ Delete quotation</button>}
           </div>
         </div>
           );})() : (
@@ -10399,13 +10403,30 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
       {/* Delete quote confirm */}
       {deletingQuote&&quote&&(
         <Overlay onClose={()=>setDeletingQuote(false)}>
-          <MHead title="🗑️ Delete Quotation" onClose={()=>setDeletingQuote(false)}/>
-          <p style={{color:"var(--text2)",marginBottom:18}}>
-            Delete quotation <code style={{fontFamily:"DM Mono,monospace"}}>{quote.id}</code>?
-          </p>
-          <div style={{display:"flex",gap:10}}>
-            <button className="btn btn-ghost" style={{flex:1}} onClick={()=>setDeletingQuote(false)}>Cancel</button>
-            <button className="btn btn-danger" style={{flex:1}} onClick={async()=>{ await onDeleteQuote(quote.id); setActiveQuoteId(null); setDeletingQuote(false); }}>Delete</button>
+          <MHead title="⚠️ Delete this quotation?" onClose={()=>setDeletingQuote(false)}/>
+          <div style={{maxWidth:420}}>
+            <div style={{background:"rgba(248,113,113,.12)",border:"1px solid rgba(248,113,113,.5)",borderRadius:10,padding:"12px 14px",marginBottom:12}}>
+              <div style={{fontWeight:800,color:"var(--red)",fontSize:15,marginBottom:4}}>This cannot be undone</div>
+              <div style={{color:"var(--text2)",fontSize:13}}>Quotation <code style={{fontFamily:"DM Mono,monospace"}}>{quote.id}</code> · {fmtAmt(quote.total)} will be deleted.<br/>The customer's approval link will stop working.</div>
+            </div>
+            {(+quote.deposit_paid||0)>0&&(
+              <div style={{background:"rgba(52,211,153,.12)",border:"1px solid rgba(52,211,153,.4)",borderRadius:10,padding:"10px 14px",marginBottom:12,fontSize:13,color:"var(--text2)"}}>
+                <strong style={{color:"var(--green)"}}>💰 Deposit {fmtAmt(quote.deposit_paid)} is kept.</strong> It stays on this job and is added automatically to the next quotation.
+              </div>
+            )}
+            <div style={{display:"flex",gap:10}}>
+              <button className="btn btn-ghost" style={{flex:1}} onClick={()=>setDeletingQuote(false)}>Cancel</button>
+              <button className="btn btn-danger" style={{flex:1}} onClick={async()=>{
+                // Keep any recorded deposit on the job first — if that fails, do NOT delete (the deposit would be lost)
+                if((+quote.deposit_paid||0)>0){
+                  const dep={deposit_paid:+quote.deposit_paid,deposit_method:quote.deposit_method||null,deposit_date:quote.deposit_date||null,deposit_ref:quote.deposit_ref||null};
+                  const res=await api.patch("workshop_jobs","id",job.id,dep).catch(e=>({message:e.message}));
+                  if(res&&!Array.isArray(res)&&res.message){ alert("Could not keep the deposit, so the quotation was NOT deleted. Run the deposit SQL in Supabase first (workshop_jobs deposit columns). "+res.message); return; }
+                  Object.assign(job,dep);
+                }
+                await onDeleteQuote(quote.id); setActiveQuoteId(null); setDeletingQuote(false);
+              }}>Yes, delete</button>
+            </div>
           </div>
         </Overlay>
       )}

@@ -2227,7 +2227,19 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
     const {id,...rest}=q;
     const savedId=id||makeId("WSQ");
     if(id){ await api.patch("workshop_quotes","id",id,rest); showToast("Quote updated"); }
-    else { await api.insert("workshop_quotes",{...rest,id:savedId,workshop_id:wsId||null}); showToast("Quote created"); }
+    else {
+      // A deposit kept on the job (from a deleted quotation) moves onto this new quotation
+      const j=workshopJobs.find(x=>x.id===rest.job_id);
+      const carry=j&&(+j.deposit_paid||0)>0&&!(+rest.deposit_paid>0)
+        ?{deposit_paid:+j.deposit_paid,deposit_method:j.deposit_method||null,deposit_date:j.deposit_date||null,deposit_ref:j.deposit_ref||null}:null;
+      await api.insert("workshop_quotes",{...rest,...(carry||{}),id:savedId,workshop_id:wsId||null});
+      if(carry){
+        const clr={deposit_paid:0,deposit_method:null,deposit_date:null,deposit_ref:null};
+        await api.patch("workshop_jobs","id",j.id,clr).catch(()=>{});
+        setWorkshopJobs(p=>p.map(x=>x.id===j.id?{...x,...clr}:x));
+      }
+      showToast("Quote created");
+    }
     await refreshTables("workshop_quotes");
     return savedId;
   };

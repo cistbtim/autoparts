@@ -5632,6 +5632,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
   };
   const [quoteExcluded,   setQuoteExcluded]   = useState(()=>excludedFromQuote(quote));
   const [showSelOnly,     setShowSelOnly]     = useState(false);
+  const [revealIds,       setRevealIds]       = useState(()=>new Set());   // items whose supplier prices are opened one by one in Basic view
   // Customer quotation layout chooser: viewPick = callback waiting for the chosen view
   const [viewPick,        setViewPick]        = useState(null);
   const [pickView,        setPickView]        = useState(()=>{try{return {...DEFAULT_QUOTE_VIEW,...JSON.parse(localStorage.getItem("ws_quote_view")||"{}")};}catch{return {...DEFAULT_QUOTE_VIEW};}});
@@ -8823,6 +8824,10 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
               onSaveItem({...item, sort_order:b}).catch(()=>{});
               onSaveItem({...other, sort_order:a}).catch(()=>{});
             };
+            const showC=it=>!hideCosts||revealIds.has(it.id);
+            const toggleReveal=id=>setRevealIds(prev=>{const n=new Set(prev);n.has(id)?n.delete(id):n.add(id);return n;});
+            const revealBtn=item=>hideCosts&&item.type==="part"?<button type="button" onClick={e=>{e.stopPropagation();toggleReveal(item.id);}} title="Supplier prices for this item"
+              style={{marginLeft:4,background:revealIds.has(item.id)?"rgba(251,191,36,.25)":"none",border:"1px solid "+(revealIds.has(item.id)?"rgba(251,191,36,.7)":"var(--border2)"),borderRadius:6,cursor:"pointer",fontSize:11,lineHeight:1,padding:"2px 6px",color:"var(--text2)",verticalAlign:"middle"}}>{revealIds.has(item.id)?"▴":"▾"}</button>:null;
             const mobileCard=(item,idx,groupLen=1)=>{
               const supCosts=getSupCosts(item.description);
               const isEditingPrice=editPriceId===item.id;
@@ -8857,6 +8862,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
                     <div style={{flex:1,minWidth:0}}>
                       <div onClick={()=>openBigEdit(item)} style={{fontWeight:700,fontSize:16,lineHeight:1.35,color:"var(--text)",cursor:itemsLocked?"default":"pointer",borderBottom:itemsLocked?"none":"1px dashed var(--text3)"}}>{descOverrides[item.id]??item.description}</div>
                       {item.part_sku&&<code style={{fontFamily:"DM Mono,monospace",fontSize:12,color:"var(--text3)",marginTop:2,display:"block"}}>{item.part_sku}</code>}
+                      {revealBtn(item)}
                     </div>
                     {!itemsLocked&&<div style={{display:"flex",flexDirection:"column",alignItems:"center",flexShrink:0}}>
                       <button className="btn btn-ghost btn-xs" disabled={idx===0} style={{color:idx===0?"var(--text3)":"var(--text)",opacity:idx===0?.35:1,cursor:idx===0?"default":"pointer",lineHeight:1,padding:"2px 4px"}} title="Move up" onClick={()=>moveItem(item,-1)}>▲</button>
@@ -8864,8 +8870,8 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
                       <button className="btn btn-ghost btn-xs" style={{color:"var(--red)",fontSize:16}} onClick={()=>onDeleteItem(item.id)}>🗑</button>
                     </div>}
                   </div>
-                  {!hideCosts&&getNoStock(item.description).length>0&&(<div style={{fontSize:11,fontWeight:700,color:"var(--red)",marginTop:4,marginBottom:4}}>🚫 No stock: {getNoStock(item.description).join(", ")}</div>)}
-                  {!hideCosts&&supCosts.length>0&&(
+                  {showC(item)&&getNoStock(item.description).length>0&&(<div style={{fontSize:11,fontWeight:700,color:"var(--red)",marginTop:4,marginBottom:4}}>🚫 No stock: {getNoStock(item.description).join(", ")}</div>)}
+                  {showC(item)&&supCosts.length>0&&(
                     <div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:10}}>
                       {supCosts.map((sc,i)=>{
                         const sellP=+(sc.price*(1+defaultMarkup/100)).toFixed(2);
@@ -8882,7 +8888,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
                       })}
                     </div>
                   )}
-                  {!hideCosts&&renderPending(item)}
+                  {showC(item)&&renderPending(item)}
                   <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",background:accentBg,border:`1px solid ${accentBorder}`,borderRadius:item.type==="part"?"8px 8px 0 0":"8px",padding:"8px 10px"}}>
                     <div style={{display:"flex",alignItems:"center",gap:4}}>
                       <span style={{fontSize:11,color:accentColor,fontWeight:700,opacity:.8}}>{t.qty}</span>
@@ -8904,7 +8910,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
                   </div>
                   {item.type==="part"&&(
                     <div style={{display:"flex",alignItems:"center",gap:6,background:"rgba(251,191,36,.07)",borderRadius:"0 0 8px 8px",padding:"5px 10px",borderTop:"1px solid rgba(251,191,36,.15)"}}>
-                      {!hideCosts&&<>
+                      {showC(item)&&<>
                         {+(item.cost_price||0)>0&&<>
                           <span style={{fontSize:10,color:"var(--text3)",fontWeight:600,flexShrink:0}}>{t.wsqtCost}</span>
                           <span style={{fontFamily:"Rajdhani,sans-serif",fontSize:12,color:"var(--text2)",flexShrink:0}}>{fmtAmt(item.cost_price)}</span>
@@ -8995,8 +9001,9 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
                       }}
                       style={{marginLeft:4,background:"none",border:"none",cursor:"pointer",fontSize:12,padding:2,verticalAlign:"middle"}}>🚚</button>
                   )}
-                  {!hideCosts&&getNoStock(item.description).length>0&&(<div style={{fontSize:11,fontWeight:700,color:"var(--red)",marginTop:4,marginBottom:4}}>🚫 No stock: {getNoStock(item.description).join(", ")}</div>)}
-                  {!hideCosts&&supCosts.length>0&&(
+                  {revealBtn(item)}
+                  {showC(item)&&getNoStock(item.description).length>0&&(<div style={{fontSize:11,fontWeight:700,color:"var(--red)",marginTop:4,marginBottom:4}}>🚫 No stock: {getNoStock(item.description).join(", ")}</div>)}
+                  {showC(item)&&supCosts.length>0&&(
                     <div style={{display:"flex",flexDirection:"column",gap:3,marginTop:4}}>
                       {supCosts.map((sc,i)=>{
                         const sellP=+(sc.price*(1+defaultMarkup/100)).toFixed(2);
@@ -9012,7 +9019,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
                       })}
                     </div>
                   )}
-                  {!hideCosts&&<div style={{marginTop:4}}>{renderPending(item)}</div>}
+                  {showC(item)&&<div style={{marginTop:4}}>{renderPending(item)}</div>}
                 </td>
                 <td style={{width:120,verticalAlign:"middle"}}>
                   <select disabled={itemsLocked} value={partTypeOverrides[item.id]??item.part_type??""} onChange={e=>commitPartType(item,e.target.value)}
@@ -9047,7 +9054,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
                     ?<input autoFocus type="number" min="0" step="0.01" value={editPriceVal} onChange={e=>setEditPriceVal(e.target.value)} onBlur={()=>commitPrice(item)} onKeyDown={e=>{if(e.key==="Enter")commitPrice(item);if(e.key==="Escape")setEditPriceId(null);}} style={{width:90,textAlign:"right",fontFamily:"Rajdhani,sans-serif",fontSize:13,fontWeight:700,padding:"2px 6px",borderRadius:6,border:"1px solid var(--accent)",background:"var(--surface2)"}}/>
                     :<span onClick={()=>{if(!itemsLocked){setEditPriceId(item.id);setEditPriceVal(String(item.unit_price||0));setEditMarkupId(null);}}} title={itemsLocked?"":"Click to edit price"} style={{cursor:itemsLocked?"default":"pointer",borderBottom:itemsLocked?"none":"1px dashed var(--text3)",paddingBottom:1}}>{fmtAmt(item.unit_price)}</span>
                   }
-                  {!hideCosts&&item.type==="part"&&(
+                  {showC(item)&&item.type==="part"&&(
                     <div style={{fontSize:10,color:"var(--text3)",marginTop:2,textAlign:"right",display:"flex",alignItems:"center",justifyContent:"flex-end",gap:3}}>
                       {+(item.cost_price||0)>0&&<span style={{color:"var(--text3)"}}>Cost {fmtAmt(item.cost_price)} ·</span>}
                       {editMarkupId===item.id

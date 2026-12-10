@@ -9192,7 +9192,14 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
           })()}
           {/* ── Supplier quote requests + PO status ── */}
           {(()=>{
-            const jobReqs=wsSupplierRequests.filter(r=>r.job_id===job.id);
+            // Collapse repeat pending sends to the same supplier into one row (latest); answered ones always show
+            const _seenPend=new Set();
+            const jobReqs=wsSupplierRequests.filter(r=>r.job_id===job.id).filter(r=>{
+              if(wsSupplierQuotes.some(q=>q.request_id===r.id)||sqReplies.some(rep=>rep.request_id===r.id)) return true;
+              const k=String(r.supplier_id||r.supplier_name||r.supplier_phone||"");
+              if(_seenPend.has(k)) return false;
+              _seenPend.add(k); return true;
+            });
             if(!jobReqs.length&&!wsPurchaseOrders.length) return null;
             const PO_C={draft:"var(--text3)",sent:"var(--blue)",partial:"var(--yellow)",received:"var(--green)",cancelled:"var(--red)"};
             const PO_BG={draft:"var(--surface3)",sent:"rgba(96,165,250,.12)",partial:"rgba(251,191,36,.12)",received:"rgba(52,211,153,.12)",cancelled:"rgba(248,113,113,.12)"};

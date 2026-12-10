@@ -2552,6 +2552,13 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
   };
 
   const generateWsSupplierQuoteLink=async(info,items)=>{
+    // Reuse an identical still-pending request (same job + supplier + items) instead of piling up duplicates
+    const itemsStr=JSON.stringify(items);
+    const same=wsSupplierRequests.find(r=>r.token&&r.job_id===(info.job_id||null)
+      &&((info.supplier_id&&String(r.supplier_id)===String(info.supplier_id))||(!info.supplier_id&&(r.supplier_phone||"")===(info.supplier_phone||"")))
+      &&r.items_json===itemsStr
+      &&!wsSupplierQuotes.some(q=>q.request_id===r.id));
+    if(same) return `${window.location.origin}${window.location.pathname}?ws_supreq=${same.token}`;
     const token=makeToken();
     const reqId=makeId("WSRQ");
     const now=new Date().toISOString();

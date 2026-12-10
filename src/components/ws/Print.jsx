@@ -1,5 +1,5 @@
 import { getSettings, curSym } from "../../lib/settings.js";
-import { toImgUrl, waLink, groupedRowsHtml } from "../../lib/helpers.js";
+import { toImgUrl, waLink, groupedRowsHtml, buildQuoteView } from "../../lib/helpers.js";
 
 // job.vehicle_model is often stored as the catalog code (e.g. "VV42B") rather
 // than the human-readable model name — resolve the display name from the
@@ -717,7 +717,7 @@ export function printWorkshopInvoice(job, allItems, invoice, settings, photos={}
   setTimeout(()=>w.print(),400);
 }
 
-export function printWorkshopQuote(job, allItems, quote, settings, photos={}, shareMode=false, vehicles=[], parts=[]) {
+export function printWorkshopQuote(job, allItems, quote, settings, photos={}, shareMode=false, vehicles=[], parts=[], view=null) {
   // Only print the items actually selected for this quote (quote.selected_item_ids), not every item on the job.
   const items = quote.selected_item_ids
     ? (()=>{ try{ const ids=new Set(JSON.parse(quote.selected_item_ids)); const f=allItems.filter(i=>ids.has(i.id)); return f.length>0?f:allItems; }catch{ return allItems; } })()
@@ -778,7 +778,16 @@ export function printWorkshopQuote(job, allItems, quote, settings, photos={}, sh
       <td style="padding:9px 12px;border-bottom:1px solid #e5e5e5;text-align:right">${fmt(i.unit_price)}</td>
       <td style="padding:9px 12px;border-bottom:1px solid #e5e5e5;text-align:right;font-weight:700">${fmt(i.total)}</td>
     </tr>`;};
-  const rowsHtml = groupedRowsHtml(sortedItems,quoteRow,fmt);
+  const customView = view && (view.parts!=="detail" || view.labour!=="show");
+  const rowsHtml = customView ? (()=>{
+    const esc = x => String(x).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+    let n = 0;
+    return buildQuoteView(sortedItems,view).map(r=>{
+      if(r.kind==="head") return `<tr><td colspan="4" style="padding:9px 12px;background:#9d174d;color:#fff;font-weight:700;font-size:13px">${esc(r.label)}</td></tr>`;
+      if(r.item) return quoteRow(r.item,n++);
+      return `<tr style="background:${n++%2===0?"#fff":"#f9f9f9"}"><td style="padding:9px 12px;border-bottom:1px solid #e5e5e5"><span style="font-weight:700;font-size:14px">${esc(r.label)}</span>${r.note&&r.note.length?`<div style="margin-top:4px;font-size:12px;color:#444;line-height:1.6">${r.note.map((x,k)=>`<div>${k+1}. ${esc(x)}</div>`).join("")}</div>`:""}</td><td style="padding:9px 12px;border-bottom:1px solid #e5e5e5"></td><td style="padding:9px 12px;border-bottom:1px solid #e5e5e5"></td><td style="padding:9px 12px;border-bottom:1px solid #e5e5e5;text-align:right;font-weight:700">${fmt(r.total)}</td></tr>`;
+    }).join("");
+  })() : groupedRowsHtml(sortedItems,quoteRow,fmt);
 
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"/>
 <title>Quotation ${quote.id}</title>

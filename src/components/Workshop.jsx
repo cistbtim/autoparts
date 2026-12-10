@@ -2,7 +2,7 @@
 import { createWorker } from "tesseract.js";
 import { api, SUPABASE_URL, SUPABASE_KEY, uploadToStorage, deleteFromStorage } from "../lib/api.js";
 import { getSettings, C, curSym } from "../lib/settings.js";
-import { fmtAmt, fmtDT, fmtD, makeId, makeToken, today, toImgUrl, partPhotoUrls, waLink, REF_NEWCOMER_BONUS_DAYS, REF_REFERRER_REWARD_DAYS, normMake, openLabelWindow, openPartLabelsWindow, openShelfLabelWindow, parseComboItems, justBrakesUrl, justBrakesHasMakePage, SAFELINE_BRAKES_URL, nemigaVinUrl, isChineseVin, CHINACARMART_URL } from "../lib/helpers.js";
+import { quoteViewText, DEFAULT_QUOTE_VIEW, fmtAmt, fmtDT, fmtD, makeId, makeToken, today, toImgUrl, partPhotoUrls, waLink, REF_NEWCOMER_BONUS_DAYS, REF_REFERRER_REWARD_DAYS, normMake, openLabelWindow, openPartLabelsWindow, openShelfLabelWindow, parseComboItems, justBrakesUrl, justBrakesHasMakePage, SAFELINE_BRAKES_URL, nemigaVinUrl, isChineseVin, CHINACARMART_URL } from "../lib/helpers.js";
 import { tSt } from "../lib/i18n.js";
 import { CSS } from "../styles.js";
 import { ErrorBoundary, LogoSVG, ShopLogo, Overlay, MHead, FL, FG, FD, DriveImg, StatusBadge, ImgPreview, ImgLightbox, CompareLightbox, AdBanner, RenewalDocsModal } from "../components/shared.jsx";
@@ -5632,6 +5632,11 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
   };
   const [quoteExcluded,   setQuoteExcluded]   = useState(()=>excludedFromQuote(quote));
   const [showSelOnly,     setShowSelOnly]     = useState(false);
+  // Customer quotation layout chooser: viewPick = callback waiting for the chosen view
+  const [viewPick,        setViewPick]        = useState(null);
+  const [pickView,        setPickView]        = useState(()=>{try{return {...DEFAULT_QUOTE_VIEW,...JSON.parse(localStorage.getItem("ws_quote_view")||"{}")};}catch{return {...DEFAULT_QUOTE_VIEW};}});
+  const askQuoteView = cb => setViewPick(()=>cb);
+  const [approvalView,    setApprovalView]    = useState(null);
   const [viewGroup,       setViewGroup]       = useState(null);    // list view: show only this work group ("" = ungrouped)   // list view: hide unticked rows
   // Re-sync on reload, job switch, or after the quote is saved (component instance is reused, no remount)
   useEffect(()=>{ setQuoteExcluded(excludedFromQuote(quote)); },[job.id,quote?.selected_item_ids]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -9455,21 +9460,51 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
               <span>Invoice <strong>{invoice.id}</strong> already exists for this job — status: <strong>{invoice.status}</strong>.</span>
             </div>
           )}
+          {viewPick&&(
+            <Overlay onClose={()=>setViewPick(null)}>
+              <div style={{maxWidth:420,width:"100%"}}>
+                <MHead title="🧾 How should the customer see prices?" onClose={()=>setViewPick(null)}/>
+                {(()=>{
+                  const opt=(key,val,title,sub,disabled)=>{const on=pickView[key]===val; return <button key={val} type="button" disabled={disabled} onClick={()=>setPickView(p=>({...p,[key]:val}))}
+                    style={{display:"block",width:"100%",textAlign:"left",padding:"10px 12px",marginBottom:6,borderRadius:10,border:`2px solid ${on?"var(--accent)":"var(--border)"}`,background:on?"var(--surface2)":"transparent",color:"var(--text)",cursor:disabled?"not-allowed":"pointer",opacity:disabled?.4:1,fontFamily:"inherit"}}>
+                    <div style={{fontWeight:700,fontSize:14}}>{on?"● ":"○ "}{title}</div><div style={{fontSize:11,color:"var(--text3)",marginTop:2}}>{sub}</div></button>;};
+                  return <>
+                    <div style={{fontSize:11,fontWeight:800,color:"var(--text3)",textTransform:"uppercase",letterSpacing:".06em",margin:"4px 0 6px"}}>Parts</div>
+                    {opt("parts","detail","Every line with price","Full breakdown")}
+                    {opt("parts","group","Total per group only","One price per work group (e.g. Engine R22,760)")}
+                    {opt("parts","total","Grand total only","One price for the whole job")}
+                    <div style={{fontSize:11,fontWeight:800,color:"var(--text3)",textTransform:"uppercase",letterSpacing:".06em",margin:"12px 0 6px"}}>Labour</div>
+                    {opt("labour","show","Show each labour price","Labour lines with their own prices")}
+                    {opt("labour","single","Labour as one total","One Labour line, items listed without prices")}
+                    {opt("labour","hide","Hide labour price","Included inside the group / grand total",pickView.parts==="detail")}
+                    <div style={{display:"flex",gap:8,marginTop:12}}>
+                      <button className="btn btn-ghost" style={{flex:1}} onClick={()=>setViewPick(null)}>Cancel</button>
+                      <button className="btn btn-primary" style={{flex:2}} onClick={()=>{
+                        const v={...pickView}; if(v.parts==="detail"&&v.labour==="hide") v.labour="show";
+                        try{localStorage.setItem("ws_quote_view",JSON.stringify(v));}catch{}
+                        const cb=viewPick; setViewPick(null); cb(v);
+                      }}>Continue</button>
+                    </div>
+                  </>;
+                })()}
+              </div>
+            </Overlay>
+          )}
           {/* Actions */}
           <div style={{display:"flex",gap:6,flexWrap:"wrap",borderTop:"1px solid var(--border)",paddingTop:10}}>
-            <button className="btn btn-ghost btn-sm" onClick={()=>printWorkshopQuote(job,items,quote,settings,vehiclePhotos,false,vehicles,parts)}>🖨️ {t.wsqtPrintPdf}</button>
+            <button className="btn btn-ghost btn-sm" onClick={()=>askQuoteView(view=>printWorkshopQuote(job,items,quote,settings,vehiclePhotos,false,vehicles,parts,view))}>🖨️ {t.wsqtPrintPdf}</button>
             {/* Copies a ready-made question to the clipboard and opens Gemini; the user pastes it themselves. */}
             <button className="btn btn-ghost btn-sm" title="Copy this quotation as a question and open Gemini to check for overcharge or missing items" onClick={()=>askGeminiToCheckQuote({job,rows:quoteSendItems,total:quote.total,discount:quote.discount_amount,settings})}>🤖 Check with Gemini</button>
             {/* Send Customer Quotation — prominent green button */}
             {(quote.quote_phone||job.customer_phone||quote.quote_email||job.customer_email)&&quote.status!=="converted"&&(
               <button className="btn btn-sm" style={{background:"#0f766e",color:"#fff",border:"none",fontWeight:700,flex:1,minWidth:160}}
-                onClick={()=>{
+                onClick={()=>askQuoteView(view=>{
                   const phone=quote.quote_phone||job.customer_phone||"";
                   const email=quote.quote_email||job.customer_email||"";
                   const name=quote.quote_customer||job.customer_name||"";
                   const C=curSym(settings.currency||getSettings().currency);
                   const fmt=v=>`${C} ${(+v||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}`;
-                  const lines=quoteSendItems.map(i=>`  • ${i.description} x${i.qty} = ${fmt(i.total)}`).join("\n");
+                  const lines=quoteViewText(quoteSendItems,view,fmt);
                   if(phone){
                     const msg=`📋 *Parts Quotation ${quote.id}*\n──────────────────\n`+
                       `👤 ${name}\n🚗 ${job.vehicle_reg||""}${job.vehicle_make?` — ${job.vehicle_make} ${job.vehicle_model||""}`:""}\n`+
@@ -9486,21 +9521,21 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
                       `Vehicle: ${job.vehicle_reg||""}\n\nParts:\n${lines}\n\n${+quote.discount_amount>0?`Discount: -${fmt(quote.discount_amount)}\n`:""}Total: ${fmt(quote.total)}\n\nPlease confirm to proceed.\n\n${settings.shop_name||"Workshop"}`;
                     window.location.href=`mailto:${email}?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(body)}`;
                   }
-                }}>📤 Send Customer Quotation</button>
+                })}>📤 Send Customer Quotation</button>
             )}
             {quote.status!=="converted"&&onSendQuoteForApproval&&(
               <button className="btn btn-sm" style={{background:"rgba(37,211,102,.12)",color:"#25D366",border:"1px solid rgba(37,211,102,.3)"}}
-                onClick={()=>setApprovalModal(true)}>
+                onClick={()=>askQuoteView(view=>{setApprovalView(view);setApprovalModal(true);})}>
                 🔗 {t.wsqtSendApproval}
               </button>
             )}
             {(quote.quote_phone||job.customer_phone)&&(
-              <button className="btn btn-ghost btn-sm" style={{color:"#25D366"}} onClick={()=>{
+              <button className="btn btn-ghost btn-sm" style={{color:"#25D366"}} onClick={()=>askQuoteView(view=>{
                 const phone=quote.quote_phone||job.customer_phone||"";
                 const name=quote.quote_customer||job.customer_name||"";
                 const C=curSym(settings.currency||getSettings().currency);
                 const fmt=v=>`${C} ${(+v||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}`;
-                const lines=quoteSendItems.map(i=>`  • ${i.description} x${i.qty} = ${fmt(i.total)}`).join("\n");
+                const lines=quoteViewText(quoteSendItems,view,fmt);
                 const msg=`📝 *Workshop Quotation ${quote.id}*\n──────────────────\n`+
                   `👤 ${name}\n🚗 ${job.vehicle_reg||""}${job.vehicle_make?` — ${job.vehicle_make} ${job.vehicle_model||""}`:""}\n`+
                   `📅 Date: ${quote.quote_date}${quote.valid_until?`\n⏳ Valid Until: ${quote.valid_until}`:""}\n\n`+
@@ -9508,15 +9543,15 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
                   `Please confirm to proceed.\n\n${settings.shop_name||"Workshop"}${settings.phone?`\n📞 ${settings.phone}`:""}`;
                 window.open(waLink(phone,msg),"_blank");
                 markQuoteSent();
-              }}>💬 WA</button>
+              })}>💬 WA</button>
             )}
             {(quote.quote_email||job.customer_email)&&(
-              <button className="btn btn-ghost btn-sm" style={{color:"var(--blue)"}} onClick={()=>{
+              <button className="btn btn-ghost btn-sm" style={{color:"var(--blue)"}} onClick={()=>askQuoteView(view=>{
                 const email=quote.quote_email||job.customer_email||"";
                 const name=quote.quote_customer||job.customer_name||"";
                 const C=curSym(settings.currency||getSettings().currency);
                 const fmt=v=>`${C} ${(+v||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}`;
-                const lines=quoteSendItems.map(i=>`  - ${i.description} x${i.qty} = ${fmt(i.total)}`).join("\n");
+                const lines=quoteViewText(quoteSendItems,view,fmt,"-");
                 const subj=`Workshop Quotation ${quote.id} — ${name}`;
                 const body=`Dear ${name},\n\nPlease find your workshop quotation below.\n\n`+
                   `Quotation: ${quote.id}\nDate: ${quote.quote_date}${quote.valid_until?`\nValid Until: ${quote.valid_until}`:""}\n`+
@@ -9525,7 +9560,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
                   `${settings.shop_name||"Workshop"}${settings.phone?`\nPhone: ${settings.phone}`:""}`;
                 markQuoteSent();
                 window.location.href=`mailto:${email}?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(body)}`;
-              }}>✉️ Email</button>
+              })}>✉️ Email</button>
             )}
             {!wsLocked&&(quote.status==="draft"||quote.status==="sent")&&(
               <button className="btn btn-ghost btn-xs"
@@ -10402,7 +10437,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
           vehiclePhotos={vehiclePhotos}
           wsProfile={wsProfile} onSaveWsProfile={onSaveWsProfile}
           onSend={async(depositMsg)=>{
-            const token = await onSendQuoteForApproval(quote.id, depositMsg);
+            const token = await onSendQuoteForApproval(quote.id, depositMsg, approvalView);
             return `${window.location.origin}${window.location.pathname}?wsq=${token}`;
           }}
           onClose={()=>setApprovalModal(false)}/>

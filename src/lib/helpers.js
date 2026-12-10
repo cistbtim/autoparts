@@ -729,6 +729,58 @@ export function groupedRowsHtml(items, rowFn, fmt, ungroupedFn) {
   return sections + head("Other items", rest.length, "#475569") + plain(rest) + (ungroupedFn ? "" : foot("Other items", rest, "#475569", "#f1f5f9"));
 }
 
+// Customer-quotation layout. view = { parts:"detail"|"group"|"total", labour:"show"|"single"|"hide" }
+//   parts  : every line / one total per work group / one grand total only
+//   labour : each labour line with its price / one "Labour" line / hidden (folded into the group / grand total)
+// Returns display rows [{kind:"head"|"line", type, label, note, qty, unit, total, item}] — sums always match the items.
+export const DEFAULT_QUOTE_VIEW = { parts: "detail", labour: "show" };
+export function buildQuoteView(items, view) {
+  const v = { ...DEFAULT_QUOTE_VIEW, ...(view || {}) };
+  const grp = i => String(i.work_group || "").trim();
+  const isL = i => i.type === "labour";
+  const sum = l => l.reduce((s, i) => s + (+i.total || 0), 0);
+  const names = [...new Set(items.map(grp).filter(Boolean))];
+  const lineOf = i => ({ kind: "line", type: i.type, label: i.description || "", sku: i.part_sku, qty: i.qty, unit: i.unit_price, total: i.total, item: i });
+  // Names of what is included, as a list the customer can read as "1. … 2. …"
+  const joined = l => l.filter(i => i.description).map(i => i.description + ((+i.qty || 1) > 1 ? ` ×${i.qty}` : ""));
+  const rows = [];
+  const labourLines = [];
+  if (v.parts === "total") {
+    const base = v.labour === "hide" ? items : items.filter(i => !isL(i));
+    if (base.length) rows.push({ kind: "line", type: "group", label: v.labour === "hide" ? "Parts & labour" : "Parts", note: joined(base), total: sum(base) });
+    const ls = items.filter(isL);
+    if (v.labour === "show") ls.forEach(i => rows.push(lineOf(i)));
+    else if (v.labour === "single" && ls.length) rows.push({ kind: "line", type: "labour", label: "Labour", note: joined(ls), total: sum(ls) });
+    return rows;
+  }
+  const sections = names.map(n => ({ name: n, list: items.filter(i => grp(i) === n) }));
+  if (items.some(i => !grp(i))) sections.push({ name: "", list: items.filter(i => !grp(i)) });
+  sections.forEach(({ name, list }) => {
+    let ps = list.filter(i => !isL(i)), ls = list.filter(isL);
+    if (v.labour === "single") { labourLines.push(...ls); ls = []; }
+    const label = name || (names.length ? "Other items" : "Parts");
+    if (v.parts === "detail") {
+      if (name) rows.push({ kind: "head", label: name });
+      ps.forEach(i => rows.push(lineOf(i)));
+      ls.forEach(i => rows.push(lineOf(i)));
+    } else {
+      const base = v.labour === "hide" ? [...ps, ...ls] : ps;
+      if (base.length) rows.push({ kind: "line", type: "group", label, note: joined(base), total: sum(base) });
+      if (v.labour === "show") ls.forEach(i => rows.push(lineOf(i)));
+    }
+  });
+  if (v.labour === "single" && labourLines.length) rows.push({ kind: "line", type: "labour", label: "Labour", note: joined(labourLines), total: sum(labourLines) });
+  return rows;
+}
+// Plain-text lines for WhatsApp / email
+export function quoteViewText(items, view, fmt, bullet = "•") {
+  return buildQuoteView(items, view).map(r => {
+    if (r.kind === "head") return `*${r.label}*`;
+    if (r.item) return `  ${bullet} ${r.label}${(+r.qty || 1) > 1 ? ` x${r.qty}` : ""} = ${fmt(r.total)}`;
+    return `  ${bullet} ${r.label} = ${fmt(r.total)}` + (r.note && r.note.length ? "\n" + r.note.map((n, k) => `      ${k + 1}. ${n}`).join("\n") : "");
+  }).join("\n");
+}
+
 // Build a full international phone ("+27833927725") from a dialling code and a locally typed number.
 // A number typed with its own leading "+" is treated as already international.
 export const toIntlPhone = (countryCode, local) => {

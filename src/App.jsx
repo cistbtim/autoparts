@@ -2231,7 +2231,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
     await refreshTables("workshop_quotes");
     return savedId;
   };
-  const sendQuoteForApproval=async(quoteId,depositMessage)=>{
+  const sendQuoteForApproval=async(quoteId,depositMessage,priceView)=>{
     const token=makeToken();
     // Shrink base64 logo to ~150px JPEG so it's small enough to store reliably in the quote record
     const rawLogo=workshopProfile.logo_url||workshopProfile.logo_data||"";
@@ -2261,6 +2261,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
       ws_logo_url:storedLogo,
       ws_vat:workshopProfile.vat_number||"",
       deposit_message:depositMessage||null,
+      price_view:priceView?JSON.stringify(priceView):null,
     };
     // Sending the approval link counts as sending the quotation (draft -> sent)
     if(workshopQuotes.find(q=>q.id===quoteId)?.status==="draft") patchPayload.status="sent";
@@ -2270,8 +2271,12 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
       // rejected column makes PostgREST fail the WHOLE patch, which would
       // otherwise silently break the confirm_token write too. Retry without
       // it so the core approval-link flow still works either way.
-      const {deposit_message,...fallbackPayload}=patchPayload;
-      await api.patch("workshop_quotes","id",quoteId,fallbackPayload);
+      // price_view may be missing too — drop only the columns the table doesn't have
+      const missing=c=>String(res.message).includes(c);
+      const {deposit_message,price_view,...core}=patchPayload;
+      const fallbackPayload={...core,...(missing("deposit_message")?{}:{deposit_message}),...(missing("price_view")?{}:{price_view})};
+      let r2=await api.patch("workshop_quotes","id",quoteId,fallbackPayload);
+      if(r2&&!Array.isArray(r2)&&r2.message) await api.patch("workshop_quotes","id",quoteId,core);
     }
     await refreshTables("workshop_quotes");
     return token;

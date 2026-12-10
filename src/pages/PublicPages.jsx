@@ -1,6 +1,6 @@
 ﻿import { useState, useEffect, useRef } from "react";
 import { api, SUPABASE_URL, SUPABASE_KEY, uploadToStorage } from "../lib/api.js";
-import { toImgUrl, toFullUrl, fmtAmt, waLink, makeId, isChineseVin, CHINACARMART_URL, groupedRowsHtml } from "../lib/helpers.js";
+import { toImgUrl, toFullUrl, fmtAmt, waLink, makeId, isChineseVin, CHINACARMART_URL, groupedRowsHtml, buildQuoteView } from "../lib/helpers.js";
 import { getSettings, curSym } from "../lib/settings.js";
 import { T } from "../lib/i18n.js";
 import { CSS } from "../styles.js";
@@ -1300,7 +1300,17 @@ export function QuoteConfirmPage({token}) {
         lI.map(itemRow).join("")+
         (lI.length>0?subtotalRowHtml(t.wsqLabourSubtotal,sumOf(lI)):"");
     };
-    const rowsHtml=groupedRowsHtml(items,itemRow,fmt,plainRows);
+    const view=(()=>{try{return quote.price_view?JSON.parse(quote.price_view):null;}catch{return null;}})();
+    const customView=view&&(view.parts!=="detail"||view.labour!=="show");
+    const rowsHtml=customView?(()=>{
+      const esc=x=>String(x).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+      let n=0;
+      return buildQuoteView(items,view).map(r=>{
+        if(r.kind==="head") return `<tr><td colspan="4" style="padding:9px 12px;background:#9d174d;color:#fff;font-weight:700;font-size:13px">${esc(r.label)}</td></tr>`;
+        if(r.item) return itemRow(r.item,n++);
+        return `<tr style="background:${n++%2===0?"#fff":"#f9f9f9"}"><td style="padding:9px 12px;border-bottom:1px solid #e5e5e5"><span style="font-weight:700;font-size:14px">${esc(r.label)}</span>${r.note&&r.note.length?`<div style="margin-top:4px;font-size:12px;color:#444;line-height:1.6">${r.note.map((x,k)=>`<div>${k+1}. ${esc(x)}</div>`).join("")}</div>`:""}</td><td style="border-bottom:1px solid #e5e5e5"></td><td style="border-bottom:1px solid #e5e5e5"></td><td style="padding:9px 12px;border-bottom:1px solid #e5e5e5;text-align:right;font-weight:700">${fmt(r.total)}</td></tr>`;
+      }).join("");
+    })():groupedRowsHtml(items,itemRow,fmt,plainRows);
     const html=`<!DOCTYPE html><html><head><meta charset="utf-8"/><title>Quotation ${quote.id}</title>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
@@ -1511,6 +1521,22 @@ ${quote.notes?`<div class="notes-box"><strong>${t.wsqPdfNotes}:</strong> ${quote
                         <span style={{fontFamily:"Rajdhani,sans-serif",fontSize:17,fontWeight:800,color:"var(--blue)"}}>{fmt(amt)}</span>
                       </div>
                     );
+                    const view=(()=>{try{return quote.price_view?JSON.parse(quote.price_view):null;}catch{return null;}})();
+                    if(view&&(view.parts!=="detail"||view.labour!=="show")){
+                      return <>{buildQuoteView(items,view).map((r,k)=>{
+                        if(r.kind==="head") return <div key={k} style={{padding:"10px 16px",background:"#9d174d",color:"#fff",fontWeight:700,fontSize:14}}>{r.label}</div>;
+                        if(r.item) return row(r.item,k);
+                        return (
+                          <div key={k} style={{padding:"12px 16px",borderBottom:"1px solid var(--border)",display:"flex",justifyContent:"space-between",gap:8,alignItems:"center"}}>
+                            <div style={{flex:1}}>
+                              <div style={{fontWeight:700,fontSize:14}}>{r.label}</div>
+                              {r.note&&r.note.length>0&&<div style={{fontSize:13,color:"var(--text2)",marginTop:5,lineHeight:1.6}}>{r.note.map((x,n)=><div key={n}><span style={{color:"var(--text3)",display:"inline-block",minWidth:22}}>{n+1}.</span>{x}</div>)}</div>}
+                            </div>
+                            <div style={{fontFamily:"Rajdhani,sans-serif",fontWeight:700,fontSize:16,color:"var(--accent)",flexShrink:0}}>{fmt(r.total)}</div>
+                          </div>
+                        );
+                      })}</>;
+                    }
                     return (
                       <>
                         {groupNames.map(g=>{

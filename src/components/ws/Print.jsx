@@ -898,6 +898,8 @@ ${shareMode?`<div class="ws-share-bar" style="position:fixed;top:0;left:0;right:
     ${discount>0?`<div class="t-row" style="color:#b91c1c"><span>Discount</span><span>- ${fmt(discount)}</span></div>`:""}
     ${settings.vat_number&&(settings.tax_rate||0)>0?`<div class="t-row"><span>VAT (${settings.tax_rate}%)</span><span>${fmt(taxAmt)}</span></div>`:""}
     <div class="t-total"><span>QUOTED TOTAL</span><span>${fmt(total)}</span></div>
+    ${(+quote.deposit_paid||0)>0?`<div class="t-row" style="color:#166534;font-weight:700;margin-top:6px"><span>Deposit paid${quote.deposit_date?` (${String(quote.deposit_date).slice(0,10)})`:""}</span><span>- ${fmt(quote.deposit_paid)}</span></div>
+    <div class="t-row" style="font-weight:800;font-size:16px;color:#b91c1c;border-top:2px solid #333;padding-top:6px;margin-top:4px"><span>BALANCE DUE</span><span>${fmt(Math.max(0,total-(+quote.deposit_paid||0)))}</span></div>`:""}
     ${!settings.vat_number?`<div style="font-size:10px;color:#aaa;text-align:right;margin-top:4px">Not VAT Registered — no VAT charged</div>`:""}
   </div>
 

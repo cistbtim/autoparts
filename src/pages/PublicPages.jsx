@@ -1391,6 +1391,8 @@ ${vehPhotos.length?`<div style="display:flex;flex-wrap:nowrap;gap:6px;margin-bot
   ${discount>0?`<div class="t-row" style="color:#b91c1c"><span>Discount</span><span>- ${fmt(discount)}</span></div>`:""}
   ${taxRate>0?`<div class="t-row"><span>${t.wsqPdfVat} (${taxRate}%)</span><span>${fmt(taxAmt)}</span></div>`:""}
   <div class="t-total"><span>${t.wsqPdfTotal}</span><span>${fmt(total)}</span></div>
+  ${(+quote.deposit_paid||0)>0?`<div class="t-row" style="color:#166534;font-weight:700;margin-top:6px"><span>Deposit paid${quote.deposit_date?` (${String(quote.deposit_date).slice(0,10)})`:""}</span><span>- ${fmt(quote.deposit_paid)}</span></div>
+  <div class="t-row" style="font-weight:800;font-size:16px;color:#b91c1c;border-top:2px solid #333;padding-top:6px;margin-top:4px"><span>BALANCE DUE</span><span>${fmt(Math.max(0,total-(+quote.deposit_paid||0)))}</span></div>`:""}
 </div>
 ${quote.deposit_message?`<div class="deposit-box">💰 <strong>Deposit Required:</strong> ${quote.deposit_message}</div>`:""}
 ${quote.notes?`<div class="notes-box"><strong>${t.wsqPdfNotes}:</strong> ${quote.notes}</div>`:""}
@@ -1576,6 +1578,16 @@ ${quote.notes?`<div class="notes-box"><strong>${t.wsqPdfNotes}:</strong> ${quote
                 <span style={{fontWeight:800,fontSize:16,textTransform:"uppercase",letterSpacing:".05em"}}>Total</span>
                 <span style={{fontFamily:"Rajdhani,sans-serif",fontWeight:900,fontSize:28,color:"var(--accent)"}}>{fmt(quote.total)}</span>
               </div>
+              {(+quote.deposit_paid||0)>0&&(<>
+                <div style={{padding:"11px 18px",display:"flex",justifyContent:"space-between",alignItems:"center",color:"var(--green)",borderTop:"1px solid var(--border)"}}>
+                  <span style={{fontWeight:800,fontSize:14,textTransform:"uppercase",letterSpacing:".03em"}}>✅ Deposit paid{quote.deposit_date?` (${String(quote.deposit_date).slice(0,10)})`:""}</span>
+                  <span style={{fontFamily:"Rajdhani,sans-serif",fontWeight:800,fontSize:18}}>− {fmt(quote.deposit_paid)}</span>
+                </div>
+                <div style={{padding:"14px 18px",display:"flex",justifyContent:"space-between",alignItems:"center",borderTop:"2px solid var(--border2)",background:"rgba(248,113,113,.08)"}}>
+                  <span style={{fontWeight:800,fontSize:15,textTransform:"uppercase",letterSpacing:".04em"}}>Balance due</span>
+                  <span style={{fontFamily:"Rajdhani,sans-serif",fontWeight:900,fontSize:24,color:"var(--red)"}}>{fmt(Math.max(0,(+quote.total||0)-(+quote.deposit_paid||0)))}</span>
+                </div>
+              </>)}
             </div>
 
             {/* Deposit request from workshop */}

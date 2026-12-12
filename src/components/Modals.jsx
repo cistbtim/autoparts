@@ -3874,13 +3874,12 @@ export function PartModal({part,onSave,onDelete,onClose,t,vehicles=[],partFitmen
   const [f,setF]=useState(()=>initialF?{...makeF(part),...initialF}:makeF(part));
   const [ptab, setPtabRaw] = useState(()=>{
     if(initialTab&&initialTab!=="info"&&initialTab!=="photo") return initialTab;
-    // Existing part: reopen on the tab used last time (e.g. Suppliers)
-    if(part&&onSavePartSupplier){
-      try{ const last=localStorage.getItem("pm_last_tab"); if(["stock","vehicle","fitment","rfq","supplier","reorder"].includes(last)) return last; }catch{ /* storage unavailable */ }
-    }
+    // Existing part that already has a photo → open on Vehicle Fits (next job); otherwise the first tab
+    const hasPhoto=!!(part&&(String(part.image_url||"").trim()||(Array.isArray(part.photos)?part.photos.length:String(part.photos||"").replace(/[\[\]"\s]/g,"").length)));
+    if(hasPhoto&&onSavePartSupplier) return "fitment";
     return "stock";
   });
-  const setPtab=id=>{ setPtabRaw(id); try{ localStorage.setItem("pm_last_tab",id); }catch{ /* storage unavailable */ } };
+  const setPtab=id=>{ setPtabRaw(id); };
   useEffect(()=>{ if(ptab==="supplier") onLoadSuppliers?.(); },[]); // eslint-disable-line react-hooks/exhaustive-deps
   const [linkFormOpen, setLinkFormOpen] = useState(false);
   const [errors, setErrors] = useState({});

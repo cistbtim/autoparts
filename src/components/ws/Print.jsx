@@ -285,7 +285,9 @@ export function printChecklistReport(job, checklist, settings, removedParts=[], 
         await Promise.all(imgs.map(function(im){return new Promise(function(res){
           var src=im.getAttribute('src')||'';
           if(/^https:/.test(src)&&src.indexOf(ORIGIN)!==0){
-            im.crossOrigin='anonymous'; im.onload=function(){res();}; im.onerror=function(){im.style.visibility='hidden';res();};
+            var done=false, fin=function(){ if(!done){done=true;res();} };
+            setTimeout(function(){ if(!done&&!im.complete){ im.style.visibility='hidden'; } fin(); },8000);
+            im.crossOrigin='anonymous'; im.onload=fin; im.onerror=function(){im.style.visibility='hidden';fin();};
             im.src=ORIGIN+'/api/photo-proxy?u='+encodeURIComponent(src);
           } else res();
         });}));
@@ -301,7 +303,8 @@ export function printChecklistReport(job, checklist, settings, removedParts=[], 
         addPhotoPages(pdf);
         var blob=pdf.output('blob');
         var file=new File([blob],FNAME,{type:'application/pdf'});
-        if(navigator.canShare&&navigator.canShare({files:[file]})){
+        var IOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+        if(IOS&&navigator.canShare&&navigator.canShare({files:[file]})){
           READY=file; btn.disabled=false; btn.textContent='📤 Share / Save PDF';
           return;
         } else {

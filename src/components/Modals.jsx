@@ -5169,13 +5169,15 @@ export function CheckoutModal({cart,customers,cartTotal,customerDiscountPct=0,ca
   );
 }
 
-export function SupplierModal({supplier,onSave,onClose,t,portalUser,onCreatePortalLogin,onCreateSetupLink,shopName="",onResetPortalPassword}) {
+export function SupplierModal({supplier,onSave,onClose,t,portalUsers=[],onCreatePortalLogin,onDeletePortalUser,onCreateSetupLink,shopName="",onResetPortalPassword}) {
   const [f,setF]=useState(supplier?{name:supplier.name,full_name:supplier.full_name||"",address:supplier.address||"",email:supplier.email||"",phone:supplier.phone||"",country:supplier.country||"",contact_person:supplier.contact_person||"",notes:supplier.notes||"",search_url:supplier.search_url||"",account_number:supplier.account_number||"",supplier_origin:supplier.supplier_origin||"",supplier_types:supplier.supplier_types||[],is_catalogue_supplier:!!supplier.is_catalogue_supplier}:{name:"",full_name:"",address:"",email:"",phone:"",country:"",contact_person:"",notes:"",search_url:"",account_number:"",supplier_origin:"",supplier_types:[],is_catalogue_supplier:false});
   const s=(k,v)=>setF(p=>({...p,[k]:v}));
   const toggleType=(tp)=>setF(p=>({...p,supplier_types:p.supplier_types.includes(tp)?p.supplier_types.filter(x=>x!==tp):[...p.supplier_types,tp]}));
   const [newLoginUser,setNewLoginUser]=useState("");
   const [newLoginPass,setNewLoginPass]=useState("");
-  const [showReset,setShowReset]=useState(false);
+  const [newLoginName,setNewLoginName]=useState("");
+  const [newLoginRole,setNewLoginRole]=useState("owner");
+  const [resetUserId,setResetUserId]=useState(null);
   const [resetPass,setResetPass]=useState("");
   const [setupUrl,setSetupUrl]=useState("");
   const [setupBusy,setSetupBusy]=useState(false);
@@ -5252,69 +5254,66 @@ export function SupplierModal({supplier,onSave,onClose,t,portalUser,onCreatePort
       {supplier&&onCreatePortalLogin&&(
         <div style={{marginBottom:16,padding:"12px 14px",background:"rgba(192,132,252,.06)",border:"1px solid rgba(192,132,252,.25)",borderRadius:10}}>
           <div style={{fontSize:12,fontWeight:700,color:"#c084fc",textTransform:"uppercase",letterSpacing:".05em",marginBottom:8}}>🏭 Supplier Portal Login</div>
-          {portalUser ? (
-            <div>
-              <div style={{fontSize:13,marginBottom:8}}>
-                Login active: <strong style={{fontFamily:"DM Mono,monospace"}}>{portalUser.username}</strong>
-              </div>
-              {!showReset ? (
-                <button className="btn btn-ghost btn-sm" onClick={()=>setShowReset(true)}>🔑 Reset Password</button>
-              ) : (
-                <div style={{display:"flex",gap:8,alignItems:"flex-end"}}>
-                  <div style={{flex:1}}>
-                    <FL label="New password"/>
-                    <input className="inp" type="text" value={resetPass} onChange={e=>setResetPass(e.target.value)} placeholder="New password"/>
+          {portalUsers.length>0&&(
+            <div style={{marginBottom:12}}>
+              {portalUsers.map(pu=>(
+                <div key={pu.id} style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",padding:"6px 0",borderBottom:"1px dashed rgba(192,132,252,.25)"}}>
+                  <div style={{flex:1,minWidth:140,fontSize:13}}>
+                    <strong style={{fontFamily:"DM Mono,monospace"}}>{pu.username}</strong>
+                    <span style={{color:"var(--text3)",fontSize:12}}> · {pu.name||"—"} · {pu.supplier_role==="staff"?"Staff":"Owner"}</span>
                   </div>
-                  <button className="btn btn-primary btn-sm" disabled={!resetPass.trim()}
-                    onClick={()=>{onResetPortalPassword(portalUser.id,resetPass.trim());setResetPass("");setShowReset(false);}}>
-                    Save
-                  </button>
-                  <button className="btn btn-ghost btn-sm" onClick={()=>{setShowReset(false);setResetPass("");}}>Cancel</button>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div>
-              <div style={{fontSize:12,color:"var(--text3)",marginBottom:8}}>
-                Give this supplier their own login to manage their own parts catalogue.
-              </div>
-              {onCreateSetupLink&&(
-                <div style={{marginBottom:12,paddingBottom:12,borderBottom:"1px dashed rgba(192,132,252,.3)"}}>
-                  <div style={{fontSize:12,fontWeight:600,marginBottom:6}}>Let the supplier choose their own username &amp; password</div>
-                  {!setupUrl?(
-                    <button className="btn btn-primary btn-sm" disabled={setupBusy} onClick={makeSetupLink}>{setupBusy?"Creating…":"🔗 Create setup link"}</button>
+                  {resetUserId===pu.id?(
+                    <>
+                      <input className="inp" type="text" value={resetPass} onChange={e=>setResetPass(e.target.value)} placeholder="New password" style={{maxWidth:150}}/>
+                      <button className="btn btn-primary btn-sm" disabled={!resetPass.trim()} onClick={()=>{onResetPortalPassword(pu.id,resetPass.trim());setResetPass("");setResetUserId(null);}}>Save</button>
+                      <button className="btn btn-ghost btn-sm" onClick={()=>{setResetUserId(null);setResetPass("");}}>Cancel</button>
+                    </>
                   ):(
-                    <div>
-                      <div style={{display:"flex",gap:6,marginBottom:8}}>
-                        <input className="inp" readOnly value={setupUrl} onFocus={e=>e.target.select()} style={{flex:1,fontSize:11,fontFamily:"DM Mono,monospace"}}/>
-                        <button className="btn btn-ghost btn-sm" onClick={()=>{try{navigator.clipboard.writeText(setupUrl);setCopied(true);setTimeout(()=>setCopied(false),1500);}catch{/* clipboard blocked */}}}>{copied?"✓ Copied":"Copy"}</button>
-                      </div>
-                      <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
-                        <a className="btn btn-ghost btn-sm" href={waLink(f.phone,setupMsg)} target="_blank" rel="noreferrer" style={{opacity:f.phone?1:.5,pointerEvents:f.phone?"auto":"none"}}>💬 WhatsApp{f.phone?"":" (add phone)"}</a>
-                        <a className="btn btn-ghost btn-sm" href={mailLink(f.email,`${f.name} — set up your supplier portal login`,setupMsg)} style={{opacity:f.email?1:.5,pointerEvents:f.email?"auto":"none"}}>✉️ Email{f.email?"":" (add email)"}</a>
-                      </div>
-                      <div style={{fontSize:11,color:"var(--text3)",marginTop:6}}>Valid for 7 days, works once. Creating a new link replaces this one.</div>
-                    </div>
+                    <>
+                      <button className="btn btn-ghost btn-sm" onClick={()=>{setResetUserId(pu.id);setResetPass("");}}>🔑 Reset</button>
+                      {onDeletePortalUser&&<button className="btn btn-ghost btn-sm" style={{color:"var(--red)"}} onClick={()=>onDeletePortalUser(pu.id)}>🗑</button>}
+                    </>
                   )}
                 </div>
-              )}
-              <div style={{fontSize:11,color:"var(--text3)",marginBottom:6}}>Or set it yourself:</div>
-              <div style={{display:"flex",gap:8,alignItems:"flex-end",flexWrap:"wrap"}}>
-                <div style={{flex:1,minWidth:120}}>
-                  <FL label="Username"/>
-                  <input className="inp" type="text" value={newLoginUser} onChange={e=>setNewLoginUser(e.target.value)} placeholder="e.g. mck"/>
-                </div>
-                <div style={{flex:1,minWidth:120}}>
-                  <FL label="Password"/>
-                  <input className="inp" type="text" value={newLoginPass} onChange={e=>setNewLoginPass(e.target.value)} placeholder="Password"/>
-                </div>
-                <button className="btn btn-primary btn-sm" disabled={!newLoginUser.trim()||!newLoginPass.trim()}
-                  onClick={()=>{onCreatePortalLogin({username:newLoginUser.trim(),password:newLoginPass.trim()});setNewLoginUser("");setNewLoginPass("");}}>
-                  Create Login
-                </button>
-              </div>
+              ))}
             </div>
           )}
+          <div style={{fontSize:12,color:"var(--text3)",marginBottom:8}}>
+            {portalUsers.length>0?"Add another person — each one gets their own login, so changes show who made them.":"Give this supplier their own login to manage their own parts catalogue. You can add more people afterwards."}
+          </div>
+          {onCreateSetupLink&&(
+            <div style={{marginBottom:12,paddingBottom:12,borderBottom:"1px dashed rgba(192,132,252,.3)"}}>
+              <div style={{fontSize:12,fontWeight:600,marginBottom:6}}>Let the person choose their own name, username &amp; password</div>
+              {!setupUrl?(
+                <button className="btn btn-primary btn-sm" disabled={setupBusy} onClick={makeSetupLink}>{setupBusy?"Creating…":"🔗 Create setup link"}</button>
+              ):(
+                <div>
+                  <div style={{display:"flex",gap:6,marginBottom:8}}>
+                    <input className="inp" readOnly value={setupUrl} onFocus={e=>e.target.select()} style={{flex:1,fontSize:11,fontFamily:"DM Mono,monospace"}}/>
+                    <button className="btn btn-ghost btn-sm" onClick={()=>{try{navigator.clipboard.writeText(setupUrl);setCopied(true);setTimeout(()=>setCopied(false),1500);}catch{/* clipboard blocked */}}}>{copied?"✓ Copied":"Copy"}</button>
+                  </div>
+                  <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+                    <a className="btn btn-ghost btn-sm" href={waLink(f.phone,setupMsg)} target="_blank" rel="noreferrer" style={{opacity:f.phone?1:.5,pointerEvents:f.phone?"auto":"none"}}>💬 WhatsApp{f.phone?"":" (add phone)"}</a>
+                    <a className="btn btn-ghost btn-sm" href={mailLink(f.email,`${f.name} — set up your supplier portal login`,setupMsg)} style={{opacity:f.email?1:.5,pointerEvents:f.email?"auto":"none"}}>✉️ Email{f.email?"":" (add email)"}</a>
+                  </div>
+                  <div style={{fontSize:11,color:"var(--text3)",marginTop:6}}>Valid for 7 days, works once (one person). Creating a new link replaces this one.</div>
+                </div>
+              )}
+            </div>
+          )}
+          <div style={{fontSize:11,color:"var(--text3)",marginBottom:6}}>Or set it yourself:</div>
+          <div style={{display:"flex",gap:8,alignItems:"flex-end",flexWrap:"wrap"}}>
+            <div style={{flex:1,minWidth:110}}><FL label="Name"/><input className="inp" type="text" value={newLoginName} onChange={e=>setNewLoginName(e.target.value)} placeholder="e.g. Sipho"/></div>
+            <div style={{flex:1,minWidth:110}}><FL label="Username"/><input className="inp" type="text" value={newLoginUser} onChange={e=>setNewLoginUser(e.target.value)} placeholder="e.g. mck"/></div>
+            <div style={{flex:1,minWidth:110}}><FL label="Password"/><input className="inp" type="text" value={newLoginPass} onChange={e=>setNewLoginPass(e.target.value)} placeholder="Password"/></div>
+            <div style={{minWidth:100}}><FL label="Access"/>
+              <select className="inp" value={newLoginRole} onChange={e=>setNewLoginRole(e.target.value)}><option value="owner">Owner</option><option value="staff">Staff</option></select>
+            </div>
+            <button className="btn btn-primary btn-sm" disabled={!newLoginUser.trim()||!newLoginPass.trim()}
+              onClick={()=>{onCreatePortalLogin({username:newLoginUser.trim(),password:newLoginPass.trim(),name:newLoginName.trim(),supplier_role:portalUsers.length===0?"owner":newLoginRole});setNewLoginUser("");setNewLoginPass("");setNewLoginName("");}}>
+              Create Login
+            </button>
+          </div>
         </div>
       )}
 

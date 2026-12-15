@@ -2690,7 +2690,13 @@ export function SupplierScanStockPage({stockTakes=[], items=[], supplierCode="",
 // aren't stored on the log row itself (it only snapshots name+sku+qty), so they're
 // resolved live by matching sku back to the current catalogue/own-parts record —
 // same lookup the invoice modal's fullRecordFor uses, prefix-aware for own parts.
-export function SupplierStockLogPage({logs=[], existingParts=[], ownParts=[], supplierCode="", onRefresh}) {
+const ByCell=({name,role})=>(
+  <td style={{fontSize:12}}>
+    <div>{name||"—"}</div>
+    {role&&<span style={{fontSize:10,fontWeight:700,padding:"1px 6px",borderRadius:8,background:role==="admin"?"rgba(37,99,235,.12)":"rgba(255,122,46,.15)",color:role==="admin"?"var(--blue,#2563eb)":"var(--accent,#ff7a2e)"}}>{role==="admin"?ts("Admin"):ts("Supplier")}</span>}
+  </td>
+);
+export function SupplierStockLogPage({logs=[], partChanges=[], existingParts=[], ownParts=[], supplierCode="", onRefresh}) {
   const vehicleFor=(sku)=>{
     if(!sku) return null;
     const cat=existingParts.find(p=>p.sku&&p.sku.toUpperCase()===sku.toUpperCase());
@@ -2716,7 +2722,7 @@ export function SupplierStockLogPage({logs=[], existingParts=[], ownParts=[], su
         <div className="card" style={{overflow:"hidden"}}>
           <div className="tbl-wrap">
             <table className="tbl">
-              <thead><tr><th>{ts("Date")}</th><th>{ts("Item")}</th><th>{ts("Make / Model / Year")}</th><th>{ts("Reason")}</th><th>{ts("Change")}</th><th>{ts("Before → After")}</th></tr></thead>
+              <thead><tr><th>{ts("Date")}</th><th>{ts("Item")}</th><th>{ts("Make / Model / Year")}</th><th>{ts("Reason")}</th><th>{ts("Change")}</th><th>{ts("Before → After")}</th><th>{ts("Changed by")}</th></tr></thead>
               <tbody>
                 {logs.map(l=>{
                   const v=vehicleFor(l.sku);
@@ -2731,6 +2737,7 @@ export function SupplierStockLogPage({logs=[], existingParts=[], ownParts=[], su
                     <td style={{textTransform:"capitalize"}}>{(l.reason||"").replace(/_/g," ")}</td>
                     <td style={{fontWeight:700,color:l.change_qty<0?"var(--red)":"var(--green)"}}>{l.change_qty>0?"+":""}{l.change_qty}</td>
                     <td style={{color:"var(--text3)",fontSize:12}}>{l.before_qty} → {l.after_qty}</td>
+                    <ByCell name={l.created_by} role={l.created_by_role}/>
                   </tr>
                   );
                 })}
@@ -2738,6 +2745,33 @@ export function SupplierStockLogPage({logs=[], existingParts=[], ownParts=[], su
             </table>
           </div>
         </div>
+      )}
+      {partChanges.length>0&&(
+        <>
+          <h2 style={{fontSize:16,fontWeight:700,margin:"28px 0 10px"}}>{ts("✏️ Name / Description Changes")}</h2>
+          <div className="card" style={{overflow:"hidden"}}>
+            <div className="tbl-wrap">
+              <table className="tbl">
+                <thead><tr><th>{ts("Date")}</th><th>{ts("Item")}</th><th>{ts("Field")}</th><th>{ts("Before")}</th><th>{ts("After")}</th><th>{ts("Changed by")}</th></tr></thead>
+                <tbody>
+                  {partChanges.map(c=>(
+                    <tr key={c.id}>
+                      <td style={{color:"var(--text3)",fontSize:12}}>{fmtDT(c.created_at)}</td>
+                      <td>
+                        <div style={{fontWeight:600}}>{c.item_name||"—"}</div>
+                        {c.sku&&<div style={{fontFamily:"DM Mono,monospace",fontSize:11,color:"var(--text3)"}}>{c.sku}</div>}
+                      </td>
+                      <td style={{fontSize:12}}>{c.field==="chinese_desc"?ts("Chinese Description"):ts("Name")}</td>
+                      <td style={{fontSize:12,color:"var(--text3)"}}>{c.old_value||"—"}</td>
+                      <td style={{fontSize:12}}>{c.new_value||"—"}</td>
+                      <ByCell name={c.changed_by} role={c.changed_by_role}/>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
       )}
     </div>
   );
@@ -3250,6 +3284,109 @@ export function SupplierOrdersPage({orders=[], bookings=[], bookingItems=[], exi
         <NewBookingForm existingParts={existingParts} ownParts={ownParts} supplierCode={codePrefix} customers={customers} vehicles={vehicles} partFitments={partFitments}
           onCancel={()=>setShowNewBooking(false)}
           onCreate={async(data)=>{await onCreateManualBooking(data);setShowNewBooking(false);}}/>
+      )}
+    </div>
+  );
+}
+
+
+// ── My Team: the supplier's own multi-user management. Every person gets their own
+// login (users row, role "supplier") so stock/part changes show who made them.
+// "Owner" can add/remove people and reset any password; "Staff" can only change their own.
+export function SupplierTeamPage({team=[], currentUser, onAdd, onResetPassword, onRemove, onRefresh}) {
+  const isOwner = currentUser?.supplier_role !== "staff";
+  const [f, setF] = useState({name:"", username:"", password:"", supplier_role:"staff"});
+  const [saving, setSaving] = useState(false);
+  const [resetId, setResetId] = useState(null);
+  const [resetPw, setResetPw] = useState("");
+  const [err, setErr] = useState("");
+  const set = (k, v) => setF(p => ({...p, [k]: v}));
+  const add = async () => {
+    const username = f.username.trim(), password = f.password.trim(), name = f.name.trim();
+    if (!name) { setErr(ts("Enter the person's name.")); return; }
+    if (!/^[A-Za-z0-9._-]{3,30}$/.test(username)) { setErr(ts("Username: 3–30 letters, numbers, dot, dash or underscore (no spaces).")); return; }
+    if (password.length < 6) { setErr(ts("Password must be at least 6 characters.")); return; }
+    setErr(""); setSaving(true);
+    const ok = await onAdd({username, password, name, supplier_role: f.supplier_role});
+    setSaving(false);
+    if (ok) setF({name:"", username:"", password:"", supplier_role:"staff"});
+  };
+  const savePw = async (id) => {
+    if (resetPw.trim().length < 6) { setErr(ts("Password must be at least 6 characters.")); return; }
+    setErr("");
+    const ok = await onResetPassword(id, resetPw.trim());
+    if (ok) { setResetId(null); setResetPw(""); }
+  };
+  const roleBadge = (r) => (
+    <span style={{fontSize:10,fontWeight:700,padding:"1px 6px",borderRadius:8,
+      background:r==="staff"?"rgba(255,122,46,.15)":"rgba(37,99,235,.12)",
+      color:r==="staff"?"var(--accent,#ff7a2e)":"var(--blue,#2563eb)"}}>{r==="staff"?ts("Staff"):ts("Owner")}</span>
+  );
+  return (
+    <div className="fu">
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:20}}>
+        <div>
+          <h1 style={{fontSize:20,fontWeight:700}}>{ts("👥 My Team")}</h1>
+          <p style={{color:"var(--text3)",fontSize:13,marginTop:3}}>{team.length} {ts("people can sign in to this supplier account")}</p>
+        </div>
+        {onRefresh&&<button className="btn btn-ghost btn-sm" onClick={onRefresh}>{ts("↺ Refresh")}</button>}
+      </div>
+      {err&&<div style={{color:"var(--red)",fontSize:13,marginBottom:10}}>⚠ {err}</div>}
+
+      <div className="card" style={{overflow:"hidden",marginBottom:18}}>
+        <div className="tbl-wrap">
+          <table className="tbl">
+            <thead><tr><th>{ts("Name")}</th><th>{ts("Username")}</th><th>{ts("Access")}</th><th></th></tr></thead>
+            <tbody>
+              {team.map(m=>{
+                const me = String(m.id)===String(currentUser?.id);
+                const canReset = isOwner || me;
+                return (
+                  <tr key={m.id}>
+                    <td style={{fontWeight:600}}>{m.name||"—"}{me&&<span style={{color:"var(--text3)",fontWeight:400,fontSize:12}}> ({ts("you")})</span>}</td>
+                    <td style={{fontFamily:"DM Mono,monospace",fontSize:12}}>{m.username}</td>
+                    <td>{roleBadge(m.supplier_role)}</td>
+                    <td style={{textAlign:"right"}}>
+                      {resetId===m.id ? (
+                        <div style={{display:"flex",gap:6,justifyContent:"flex-end"}}>
+                          <input className="inp" type="text" value={resetPw} onChange={e=>setResetPw(e.target.value)} placeholder={ts("New password")} style={{maxWidth:160}}/>
+                          <button className="btn btn-primary btn-sm" onClick={()=>savePw(m.id)}>{ts("Save")}</button>
+                          <button className="btn btn-ghost btn-sm" onClick={()=>{setResetId(null);setResetPw("");}}>{ts("Cancel")}</button>
+                        </div>
+                      ) : (
+                        <div style={{display:"flex",gap:6,justifyContent:"flex-end"}}>
+                          {canReset&&<button className="btn btn-ghost btn-sm" onClick={()=>{setResetId(m.id);setResetPw("");setErr("");}}>🔑 {ts("Password")}</button>}
+                          {isOwner&&!me&&<button className="btn btn-ghost btn-sm" style={{color:"var(--red)"}} onClick={()=>{if(window.confirm(ts("Remove this login? They will no longer be able to sign in.")))onRemove(m.id);}}>🗑</button>}
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+              {team.length===0&&<tr><td colSpan={4} style={{textAlign:"center",color:"var(--text3)",padding:24}}>{ts("No team members yet")}</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {isOwner ? (
+        <div className="card" style={{padding:16}}>
+          <div style={{fontWeight:700,marginBottom:10}}>{ts("➕ Add a person")}</div>
+          <div style={{display:"flex",gap:10,flexWrap:"wrap",alignItems:"flex-end"}}>
+            <div style={{flex:1,minWidth:140}}><FL label={ts("Name")}/><input className="inp" value={f.name} onChange={e=>set("name",e.target.value)} placeholder={ts("e.g. Sipho")}/></div>
+            <div style={{flex:1,minWidth:140}}><FL label={ts("Username")}/><input className="inp" value={f.username} onChange={e=>set("username",e.target.value)} autoCapitalize="none" placeholder="sipho"/></div>
+            <div style={{flex:1,minWidth:140}}><FL label={ts("Password")}/><input className="inp" type="text" value={f.password} onChange={e=>set("password",e.target.value)} placeholder={ts("min 6 characters")}/></div>
+            <div style={{minWidth:130}}><FL label={ts("Access")}/>
+              <select className="inp" value={f.supplier_role} onChange={e=>set("supplier_role",e.target.value)}>
+                <option value="staff">{ts("Staff")}</option><option value="owner">{ts("Owner")}</option>
+              </select>
+            </div>
+            <button className="btn btn-primary" disabled={saving} onClick={add}>{saving?ts("Adding…"):ts("Add")}</button>
+          </div>
+          <div style={{fontSize:11,color:"var(--text3)",marginTop:8}}>{ts("Staff can work with parts, stock and orders. Only Owners can add or remove people. Every stock and name change is recorded with who made it.")}</div>
+        </div>
+      ) : (
+        <div style={{fontSize:12,color:"var(--text3)"}}>{ts("Only an Owner can add or remove people.")}</div>
       )}
     </div>
   );

@@ -27,7 +27,7 @@ import { BuyerDeskPage } from "./components/BuyerDesk.jsx";
 import { ScrapyardVehiclesPage, ScrapyardPartsPage, ScrapyardAdminPage, ScrapyardPartsAdminPage } from "./components/Scrapyard.jsx";
 import { SyOrdersPage, SyCustomersPage, SyInvoicesPage, SyPickingPage, SyReturnsPage, SyGatePage, SyDashboardPage } from "./components/ScrapyardSales.jsx";
 import { RentalDashboardPage, RentalVehiclesPage, RentalBookingsPage, RentalCustomersPage, RentalProfilePage } from "./components/Rental.jsx";
-import { PartTags, SupplierPartsPage, SupplierPricingPage, SupplierQueriesPage, SupplierCustomersPage, SupplierStockPage, SupplierPurchaseInvoicesPage, SupplierStockTakePage, SupplierScanStockPage, SupplierStockLogPage, SupplierOrdersPage } from "./components/SupplierPortal.jsx";
+import { PartTags, SupplierPartsPage, SupplierPricingPage, SupplierQueriesPage, SupplierCustomersPage, SupplierStockPage, SupplierPurchaseInvoicesPage, SupplierStockTakePage, SupplierScanStockPage, SupplierStockLogPage, SupplierOrdersPage, SupplierTeamPage } from "./components/SupplierPortal.jsx";
 import { LicenceAgentPage, ManageOfficeAgentsModal, CarSalesPage } from "./components/AgentPages.jsx";
 import { MindMapPage } from "./components/MindMap.jsx";
 import { LoginPage, PaywallPage } from "./pages/LoginPage.jsx";
@@ -296,6 +296,8 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
   const [supplierOrders,setSupplierOrders]=useState([]); // orders placed by this supplier's scoped customers
   const [supplierCustomers,setSupplierCustomers]=useState([]); // customers registered through this supplier's ?catalog= link
   const [supplierQueries,setSupplierQueries]=useState([]); // customer_queries against this supplier's own self-added parts
+  const [supplierTeam,setSupplierTeam]=useState([]); // users.role='supplier' rows for this supplier — the multi-user team
+  const [supplierPartChanges,setSupplierPartChanges]=useState([]); // part_change_log — name/description edits by admin or supplier users
   const [supplierStockLogs,setSupplierStockLogs]=useState([]); // supplier_stock_logs — this supplier's own stock movement ledger
   const [supplierStockTakes,setSupplierStockTakes]=useState([]); // supplier_stock_takes — this supplier's own stock-take headers
   const [supplierStockTakeItems,setSupplierStockTakeItems]=useState([]); // supplier_stock_take_items for the currently-open stock take
@@ -658,6 +660,18 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
   const _bId=isBranchUser?user.branch_id||null:null; // branch_id for save-side isolation
   const logInv=async(part,before,after,action,reason="")=>{
     await api.upsert("inventory_logs",{part_id:part.id,part_name:part.name,part_sku:part.sku,action,qty_before:before,qty_after:after,changed_by:user.name||user.username,reason,...(_bId?{branch_id:_bId}:{})});
+  };
+
+  // Who changed a part's description/name — admin or a supplier user. One row per
+  // supplier the part belongs to, so each supplier's "My Stock Records" can show
+  // changes made by VelGenius admin as well as by their own users.
+  const logPartChange=({partId,sku,name,supplierIds=[],source,field,oldV,newV})=>{
+    if(String(oldV??"")===String(newV??"")) return;
+    const by=user.name||user.username||"",byRole=user.role==="supplier"?"supplier":"admin";
+    [...new Set(supplierIds.filter(Boolean))].forEach(sid=>{
+      Promise.resolve(api.insert("part_change_log",{id:makeId("PCL"),supplier_id:sid,part_id:String(partId),source_type:source,sku:sku||"",item_name:name||"",field,
+        old_value:String(oldV??""),new_value:String(newV??""),changed_by:by,changed_by_role:byRole,created_at:new Date().toISOString()})).catch(()=>{});
+    });
   };
 
   const loadAll=useCallback(async()=>{
@@ -1175,12 +1189,20 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
     // them set an individual discount % per customer (capped by settings.max_customer_discount_pct).
     const custs=await api.fresh("customers",`supplier_scope_id=eq.${user.supplier_id}&select=*&order=name.asc`);
     setSupplierCustomers(Array.isArray(custs)?custs:[]);
+    // Team members (other logins for this same supplier). Password column is never pulled.
+    {
+      let team=await api.fresh("users",`role=eq.supplier&supplier_id=eq.${user.supplier_id}&select=id,username,name,supplier_role&order=id.asc`).catch(()=>null);
+      if(!Array.isArray(team)||(team.code||team.message)) team=await api.fresh("users",`role=eq.supplier&supplier_id=eq.${user.supplier_id}&select=id,username,name&order=id.asc`).catch(()=>[]);
+      setSupplierTeam(Array.isArray(team)?team:[]);
+    }
     // Stock movement ledger + manual/confirmed bookings — this supplier only.
-    const [stockLogs,bookings]=await Promise.all([
+    const [stockLogs,bookings,partChanges]=await Promise.all([
       api.fresh("supplier_stock_logs",`supplier_id=eq.${user.supplier_id}&select=*&order=created_at.desc&limit=300`).catch(()=>[]),
       api.fresh("supplier_bookings",`supplier_id=eq.${user.supplier_id}&select=*&order=created_at.desc`).catch(()=>[]),
+      api.fresh("part_change_log",`supplier_id=eq.${user.supplier_id}&select=*&order=created_at.desc&limit=300`).catch(()=>[]),
     ]);
     setSupplierStockLogs(Array.isArray(stockLogs)?stockLogs:[]);
+    setSupplierPartChanges(Array.isArray(partChanges)?partChanges:[]);
     const bookingsArr=Array.isArray(bookings)?bookings:[];
     setSupplierBookings(bookingsArr);
     const bookingIds=bookingsArr.map(b=>b.id);
@@ -1779,6 +1801,10 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
         return false;
       }
       if(ep.stock!==d2.stock)await logInv({...ep,...d2},ep.stock,d2.stock,"Edit Part","Admin edit");
+      {
+        const sids=partSuppliers.filter(ps=>String(ps.part_id)===String(ep.id)).map(ps=>ps.supplier_id);
+        if(sids.length) for(const field of ["name","chinese_desc"]) logPartChange({partId:ep.id,sku:d2.sku||ep.sku,name:d2.name||ep.name,supplierIds:sids,source:"catalogue",field,oldV:ep[field],newV:d2[field]});
+      }
       if(+origPrice!==+d2.price||+origCostPrice!==+d2.cost_price){
         api.insert("part_price_history",{part_id:ep.id,sku:d2.sku||ep.sku,old_price:origPrice||null,new_price:d2.price||null,
           old_cost_price:origCostPrice||null,new_cost_price:d2.cost_price||null,source:"admin_edit",changed_by:user.name||user.username||""}).catch(()=>{});
@@ -3254,14 +3280,48 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
     }
     await refreshTables("suppliers");closeM("editSupplier");showToast(es?"Supplier updated":"Supplier added");
   };
-  const createSupplierPortalLogin=async({username,password})=>{
+  // Several logins per supplier: each is its own users row (role "supplier", same supplier_id).
+  // supplier_role "owner" can manage the team from the portal; "staff" cannot.
+  const createSupplierPortalLogin=async({username,password,name,supplier_role})=>{
     const es=mData("editSupplier");
     if(!es?.id)return;
-    const existing=await api.fresh("users",`username=eq.${encodeURIComponent(username)}&select=id`);
+    const existing=await api.fresh("users",`username=ilike.${encodeURIComponent(username)}&select=id`);
     if(Array.isArray(existing)&&existing.length>0){showToast(`Username "${username}" already exists`,"err");return;}
-    await api.upsert("users",{username,password,role:"supplier",supplier_id:es.id,name:es.name});
+    const res=await api.upsert("users",{username,password,role:"supplier",supplier_id:es.id,name:(name||"").trim()||es.name,supplier_role:supplier_role||"staff"});
+    if(res&&!Array.isArray(res)&&(res.code||res.message)){showToast(`❌ ${res.message||res.code}`,"err");return;}
     await refreshTables("users");
-    showToast(`✅ Portal login created for ${es.name}`);
+    showToast(`✅ Portal login created for ${(name||"").trim()||es.name}`);
+  };
+  const deleteSupplierPortalUser=async(userId)=>{
+    if(!window.confirm("Remove this portal login? They will no longer be able to sign in."))return;
+    await api.delete("users","id",userId);
+    await refreshTables("users");
+    showToast("Login removed");
+  };
+  // ── Supplier portal: the supplier's own team management ──
+  const addSupplierTeamUser=async({username,password,name,supplier_role})=>{
+    if(user.supplier_role==="staff"){showToast("Only the account owner can add users","err");return false;}
+    const existing=await api.fresh("users",`username=ilike.${encodeURIComponent(username)}&select=id`);
+    if(Array.isArray(existing)&&existing.length>0){showToast(`Username "${username}" is already taken`,"err");return false;}
+    const res=await api.upsert("users",{username,password,role:"supplier",supplier_id:user.supplier_id,name:name||username,supplier_role:supplier_role||"staff"});
+    if(res&&!Array.isArray(res)&&(res.code||res.message)){showToast(`❌ ${res.message||res.code}`,"err");return false;}
+    showToast(`✅ ${name||username} added`);
+    await reloadSupplierParts();
+    return true;
+  };
+  const resetSupplierTeamPassword=async(userId,password)=>{
+    if(user.supplier_role==="staff"&&String(userId)!==String(user.id)){showToast("Only the account owner can reset other passwords","err");return false;}
+    await api.patch("users","id",userId,{password});
+    showToast("✅ Password updated");
+    return true;
+  };
+  const removeSupplierTeamUser=async(userId)=>{
+    if(user.supplier_role==="staff"){showToast("Only the account owner can remove users","err");return false;}
+    if(String(userId)===String(user.id)){showToast("You can't remove your own login","err");return false;}
+    await api.delete("users","id",userId);
+    showToast("Login removed");
+    await reloadSupplierParts();
+    return true;
   };
   // One-time link (valid 7 days) the supplier opens to choose their own username + password.
   const createSupplierSetupLink=async()=>{
@@ -3282,6 +3342,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
     const payload={...rest,supplier_id:user.supplier_id,cost_price:data.cost_price===""?null:+data.cost_price,
       suggested_price:data.suggested_price===""||data.suggested_price==null?null:+data.suggested_price};
     let res;
+    const prevOwn=id?supplierParts.find(p=>p.id===id):null;
     try{
       res=id?await api.patch("supplier_parts","id",id,payload):await api.upsert("supplier_parts",payload);
     }catch(err){
@@ -3302,6 +3363,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
       showToast("❌ Save failed: no matching part found — it may have been deleted or recreated with a different id","err");
       return false;
     }
+    if(prevOwn) for(const field of ["name","chinese_desc"]) logPartChange({partId:id,sku:prevOwn.part_code,name:payload.name||prevOwn.name,supplierIds:[user.supplier_id],source:"own",field,oldV:prevOwn[field],newV:payload[field]});
     await reloadSupplierParts();
     showToast(data.id?"✅ Part updated":"✅ Part added");
     return true;
@@ -3313,11 +3375,13 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
   // their own part_suppliers link row and are untouched by this).
   const updateCatalogPartDetails=async({id,name,oe_number,make,model,year_range})=>{
     const payload={name,oe_number:oe_number||null,make:make||null,model:model||null,year_range:year_range||null};
+    const prevCat=supplierExistingParts.find(p=>p.id===id);
     const res=await api.patch("parts","id",id,payload);
     if(res&&!Array.isArray(res)&&(res.code||res.message)){
       showToast(`❌ Update failed: ${res.message||res.code}`,"err");
       return false;
     }
+    if(prevCat) logPartChange({partId:id,sku:prevCat.sku,name,supplierIds:[user.supplier_id],source:"catalogue",field:"name",oldV:prevCat.name,newV:name});
     setSupplierExistingParts(prev=>prev.map(p=>p.id===id?{...p,...payload}:p));
     showToast("✅ Part details updated");
     return true;
@@ -3515,7 +3579,18 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
     const patch={};
     if(stock!=null) patch.stock=Math.max(0,+stock||0);
     if(binLocation!=null) patch.bin_location=binLocation;
+    const prev=sourceType==="catalogue"?supplierExistingParts.find(p=>p._linkId===id):supplierParts.find(p=>p.id===id);
+    const before=+(sourceType==="catalogue"?prev?._supplierStock:prev?.stock)||0;
     await api.patch(table,"id",id,patch);
+    if(stock!=null&&patch.stock!==before){
+      Promise.resolve(api.insert("supplier_stock_logs",{
+        id:makeId("SSL"),supplier_id:user.supplier_id,source_type:sourceType,
+        part_suppliers_id:sourceType==="catalogue"?id:null,supplier_part_id:sourceType==="own"?id:null,
+        item_name:prev?.name||"",sku:(sourceType==="catalogue"?prev?.sku:prev?.part_code)||"",
+        change_qty:patch.stock-before,before_qty:before,after_qty:patch.stock,reason:"manual_edit",
+        created_by:user.name||user.username,created_by_role:user.role==="supplier"?"supplier":"admin",created_at:new Date().toISOString(),
+      })).then(()=>reloadSupplierParts()).catch(()=>{});
+    }
     if(sourceType==="catalogue"){
       setSupplierExistingParts(prev=>prev.map(p=>p._linkId===id?{...p,...(stock!=null?{_supplierStock:patch.stock}:{}),...(binLocation!=null?{_supplierBinLocation:binLocation}:{})}:p));
     } else {
@@ -5569,6 +5644,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
       {id:"supplierOrders", icon:"📋",label:"My Orders"},
       {id:"supplierQueries",icon:"💬",label:"My Queries"},
       {id:"supplierCustomers",icon:"🎁",label:"My Customers"},
+      {id:"supplierTeam",icon:"👥",label:"My Team"},
     ];
     if(role==="stockman") return [
       {id:"inventory",icon:"📦",label:t.inventory,badge:lowStock.length},
@@ -7547,12 +7623,16 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
 
         {/* ── SUPPLIER PORTAL: MY STOCK RECORDS ── */}
         {tab==="supplierStockLogs"&&role==="supplier"&&(
-          <SupplierStockLogPage logs={supplierStockLogs} existingParts={supplierExistingParts} ownParts={supplierParts} supplierCode={user.supplier_code||user.supplier_name||""} onRefresh={reloadSupplierParts}/>
+          <SupplierStockLogPage logs={supplierStockLogs} partChanges={supplierPartChanges} existingParts={supplierExistingParts} ownParts={supplierParts} supplierCode={user.supplier_code||user.supplier_name||""} onRefresh={reloadSupplierParts}/>
         )}
 
         {/* ── SUPPLIER PORTAL: MY QUERIES ── */}
         {tab==="supplierQueries"&&role==="supplier"&&(
           <SupplierQueriesPage queries={supplierQueries} existingParts={supplierExistingParts} selfParts={supplierParts} onReply={replySupplierQuery} onRefresh={reloadSupplierParts}/>
+        )}
+
+        {tab==="supplierTeam"&&role==="supplier"&&(
+          <SupplierTeamPage team={supplierTeam} currentUser={user} onAdd={addSupplierTeamUser} onResetPassword={resetSupplierTeamPassword} onRemove={removeSupplierTeamUser} onRefresh={reloadSupplierParts}/>
         )}
 
         {tab==="supplierCustomers"&&role==="supplier"&&(
@@ -9684,8 +9764,9 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
       {/* Can be opened from inside the Part modal (zIndex:250) via "+ Supplier" —
           pin above that so it doesn't render hidden behind it. */}
       {isOpen("editSupplier")&&<div style={{position:"fixed",inset:0,zIndex:260}}><SupplierModal supplier={mData("editSupplier")} onSave={saveSupplier} onClose={()=>closeM("editSupplier")} t={t}
-        portalUser={users.find(u=>u.role==="supplier"&&String(u.supplier_id)===String(mData("editSupplier")?.id))}
+        portalUsers={users.filter(u=>u.role==="supplier"&&String(u.supplier_id)===String(mData("editSupplier")?.id))}
         onCreatePortalLogin={createSupplierPortalLogin}
+        onDeletePortalUser={deleteSupplierPortalUser}
         onCreateSetupLink={createSupplierSetupLink}
         shopName={settings?.shop_name||""}
         onResetPortalPassword={resetSupplierPortalPassword}/></div>}

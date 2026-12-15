@@ -299,7 +299,7 @@ export function RfqQuoteReplyPage({token}) {
 export function SupplierSetupPage({token}) {
   const [sup,setSup]=useState(null);
   const [state,setState]=useState("loading"); // loading | ready | invalid | used | done
-  const [username,setUsername]=useState("");
+  const [username,setUsername]=useState("");const [fullName,setFullName]=useState("");
   const [pw,setPw]=useState("");const [pw2,setPw2]=useState("");
   const [err,setErr]=useState("");const [busy,setBusy]=useState(false);
   useEffect(()=>{
@@ -307,13 +307,12 @@ export function SupplierSetupPage({token}) {
       const r=await api.fresh("suppliers",`setup_token=eq.${encodeURIComponent(token)}&select=id,name,full_name,setup_token_expires`);
       const s=Array.isArray(r)?r[0]:null;
       if(!s||(s.setup_token_expires&&new Date(s.setup_token_expires)<new Date())){setState("invalid");return;}
-      const ex=await api.fresh("users",`role=eq.supplier&supplier_id=eq.${s.id}&select=id`);
-      if(Array.isArray(ex)&&ex.length>0){setState("used");return;}
       setSup(s);setState("ready");
     })().catch(()=>setState("invalid"));
   },[token]);
   const submit=async()=>{
     const u=username.trim();
+    if(!fullName.trim()){setErr("Please enter your name.");return;}
     if(!/^[A-Za-z0-9._-]{3,30}$/.test(u)){setErr("Username: 3–30 letters, numbers, dot, dash or underscore (no spaces).");return;}
     if(pw.length<6){setErr("Password must be at least 6 characters.");return;}
     if(pw!==pw2){setErr("Passwords do not match.");return;}
@@ -321,7 +320,9 @@ export function SupplierSetupPage({token}) {
     try{
       const taken=await api.fresh("users",`username=ilike.${encodeURIComponent(u)}&select=id`);
       if(Array.isArray(taken)&&taken.length>0){setErr("That username is already taken — please choose another.");setBusy(false);return;}
-      await api.upsert("users",{username:u,password:pw,role:"supplier",supplier_id:sup.id,name:sup.name});
+      // First login on a supplier is its Owner (can add the rest of the team); later setup links add Staff.
+      const ex=await api.fresh("users",`role=eq.supplier&supplier_id=eq.${sup.id}&select=id`);
+      await api.upsert("users",{username:u,password:pw,role:"supplier",supplier_id:sup.id,name:fullName.trim(),supplier_role:(Array.isArray(ex)&&ex.length>0)?"staff":"owner"});
       // burn the link so it can't be used again
       await api.patch("suppliers","id",sup.id,{setup_token:null,setup_token_expires:null});
       setState("done");
@@ -346,6 +347,7 @@ export function SupplierSetupPage({token}) {
             <>
               <h2 style={{fontSize:18,fontWeight:700,marginBottom:4}}>Set up your login</h2>
               <p style={{color:"var(--text3)",fontSize:13,marginBottom:18}}>{sup.full_name||sup.name}</p>
+              <FD><FL label="Your name"/><input className="inp" value={fullName} onChange={e=>setFullName(e.target.value)} placeholder="e.g. Sipho"/></FD>
               <FD><FL label="Username (nickname)"/><input className="inp" value={username} onChange={e=>setUsername(e.target.value)} autoCapitalize="none" autoCorrect="off" placeholder="e.g. mck"/></FD>
               <FD><FL label="Password"/><input className="inp" type="password" value={pw} onChange={e=>setPw(e.target.value)} placeholder="At least 6 characters"/></FD>
               <FD><FL label="Confirm password"/><input className="inp" type="password" value={pw2} onChange={e=>setPw2(e.target.value)} onKeyDown={e=>e.key==="Enter"&&submit()}/></FD>

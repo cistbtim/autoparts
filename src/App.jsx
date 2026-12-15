@@ -669,9 +669,18 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
     if(String(oldV??"")===String(newV??"")) return;
     const by=user.name||user.username||"",byRole=user.role==="supplier"?"supplier":"admin";
     [...new Set(supplierIds.filter(Boolean))].forEach(sid=>{
-      Promise.resolve(api.insert("part_change_log",{id:makeId("PCL"),supplier_id:sid,part_id:String(partId),source_type:source,sku:sku||"",item_name:name||"",field,
-        old_value:String(oldV??""),new_value:String(newV??""),changed_by:by,changed_by_role:byRole,created_at:new Date().toISOString()})).catch(()=>{});
+      const row={id:makeId("PCL"),supplier_id:sid,part_id:String(partId),source_type:source,sku:sku||"",item_name:name||"",field,
+        old_value:String(oldV??""),new_value:String(newV??""),changed_by:by,changed_by_role:byRole,created_at:new Date().toISOString()};
+      Promise.resolve(api.insert("part_change_log",row)).catch(()=>{});
+      if(user.role==="supplier"&&String(sid)===String(user.supplier_id)) setSupplierPartChanges(prev=>[row,...prev]); // show instantly in "last edited by"
     });
+  };
+  // Extra-photo list changes (add / delete / reorder) → one summarised log row.
+  const logPhotoChange=({partId,sku,name,supplierIds,source,prevArr,nextArr})=>{
+    const a=Array.isArray(prevArr)?prevArr:[],b=Array.isArray(nextArr)?nextArr:[];
+    if(JSON.stringify(a)===JSON.stringify(b)) return;
+    const nv=b.length>a.length?`${b.length} extra photos (${b.length-a.length} added)`:b.length<a.length?`${b.length} extra photos (${a.length-b.length} deleted)`:`${b.length} extra photos (replaced / reordered)`;
+    logPartChange({partId,sku,name,supplierIds,source,field:"photos",oldV:`${a.length} extra photos`,newV:nv});
   };
 
   const loadAll=useCallback(async()=>{
@@ -1803,7 +1812,10 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
       if(ep.stock!==d2.stock)await logInv({...ep,...d2},ep.stock,d2.stock,"Edit Part","Admin edit");
       {
         const sids=partSuppliers.filter(ps=>String(ps.part_id)===String(ep.id)).map(ps=>ps.supplier_id);
-        if(sids.length) for(const field of ["name","chinese_desc"]) logPartChange({partId:ep.id,sku:d2.sku||ep.sku,name:d2.name||ep.name,supplierIds:sids,source:"catalogue",field,oldV:ep[field],newV:d2[field]});
+        if(sids.length){
+          for(const field of ["name","chinese_desc","image_url"]) logPartChange({partId:ep.id,sku:d2.sku||ep.sku,name:d2.name||ep.name,supplierIds:sids,source:"catalogue",field,oldV:ep[field],newV:d2[field]});
+          logPhotoChange({partId:ep.id,sku:d2.sku||ep.sku,name:d2.name||ep.name,supplierIds:sids,source:"catalogue",prevArr:ep.photos,nextArr:d2.photos});
+        }
       }
       if(+origPrice!==+d2.price||+origCostPrice!==+d2.cost_price){
         api.insert("part_price_history",{part_id:ep.id,sku:d2.sku||ep.sku,old_price:origPrice||null,new_price:d2.price||null,
@@ -3363,7 +3375,10 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
       showToast("❌ Save failed: no matching part found — it may have been deleted or recreated with a different id","err");
       return false;
     }
-    if(prevOwn) for(const field of ["name","chinese_desc"]) logPartChange({partId:id,sku:prevOwn.part_code,name:payload.name||prevOwn.name,supplierIds:[user.supplier_id],source:"own",field,oldV:prevOwn[field],newV:payload[field]});
+    if(prevOwn){
+      for(const field of ["name","chinese_desc","image_url","part_code","category"]) if(payload[field]!==undefined) logPartChange({partId:id,sku:prevOwn.part_code,name:payload.name||prevOwn.name,supplierIds:[user.supplier_id],source:"own",field,oldV:prevOwn[field],newV:payload[field]});
+      if(payload.photos!==undefined) logPhotoChange({partId:id,sku:prevOwn.part_code,name:payload.name||prevOwn.name,supplierIds:[user.supplier_id],source:"own",prevArr:prevOwn.photos,nextArr:payload.photos});
+    }
     await reloadSupplierParts();
     showToast(data.id?"✅ Part updated":"✅ Part added");
     return true;
@@ -3373,15 +3388,26 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
   // every other supplier of the same part, so a save here updates what everyone
   // sees, not just this supplier's own listing (stock/bin_location/cost stay on
   // their own part_suppliers link row and are untouched by this).
-  const updateCatalogPartDetails=async({id,name,oe_number,make,model,year_range})=>{
-    const payload={name,oe_number:oe_number||null,make:make||null,model:model||null,year_range:year_range||null};
+  // ExtraPhotosStrip autosaves straight to the DB the moment a photo is added/deleted, so log it
+  // then (and sync local state so the later Save doesn't log the same change twice).
+  const logCatalogPhotosAutosaved=(part,nextArr)=>{
+    const cur=supplierExistingParts.find(p=>p.id===part.id)||part;
+    logPhotoChange({partId:part.id,sku:part.sku,name:part.name,supplierIds:[user.supplier_id],source:"catalogue",prevArr:cur.photos,nextArr});
+    setSupplierExistingParts(prev=>prev.map(p=>p.id===part.id?{...p,photos:nextArr}:p));
+  };
+  const updateCatalogPartDetails=async({id,name,oe_number,make,model,year_range,image_url,photos})=>{
+    const payload={name,oe_number:oe_number||null,make:make||null,model:model||null,year_range:year_range||null,
+      ...(image_url!==undefined?{image_url}:{}),...(photos!==undefined?{photos}:{})};
     const prevCat=supplierExistingParts.find(p=>p.id===id);
     const res=await api.patch("parts","id",id,payload);
     if(res&&!Array.isArray(res)&&(res.code||res.message)){
       showToast(`❌ Update failed: ${res.message||res.code}`,"err");
       return false;
     }
-    if(prevCat) logPartChange({partId:id,sku:prevCat.sku,name,supplierIds:[user.supplier_id],source:"catalogue",field:"name",oldV:prevCat.name,newV:name});
+    if(prevCat){
+      for(const field of ["name","oe_number","make","model","year_range","image_url"]) if(payload[field]!==undefined) logPartChange({partId:id,sku:prevCat.sku,name,supplierIds:[user.supplier_id],source:"catalogue",field,oldV:prevCat[field],newV:payload[field]});
+      if(payload.photos!==undefined) logPhotoChange({partId:id,sku:prevCat.sku,name,supplierIds:[user.supplier_id],source:"catalogue",prevArr:prevCat.photos,nextArr:payload.photos});
+    }
     setSupplierExistingParts(prev=>prev.map(p=>p.id===id?{...p,...payload}:p));
     showToast("✅ Part details updated");
     return true;
@@ -3552,6 +3578,11 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
     const prevPhotos=Array.isArray(part.photos)?part.photos:[];
     const photosChanged=photos!=null&&JSON.stringify(photos)!==JSON.stringify(prevPhotos);
     if(photoChanged||photosChanged) await api.patch("parts","id",part.id,{...(photoChanged?{image_url:imageUrl}:{}),...(photosChanged?{photos}:{})});
+    {
+      const cur=supplierExistingParts.find(p=>p._linkId===part._linkId)||part;
+      if(photoChanged) logPartChange({partId:part.id,sku:part.sku,name:part.name,supplierIds:[user.supplier_id],source:"catalogue",field:"image_url",oldV:cur.image_url,newV:imageUrl});
+      if(photosChanged) logPhotoChange({partId:part.id,sku:part.sku,name:part.name,supplierIds:[user.supplier_id],source:"catalogue",prevArr:cur.photos,nextArr:photos});
+    }
     setSupplierExistingParts(prev=>prev.map(p=>p._linkId===part._linkId?{...p,_supplierPrice:price,_suggestedPrice:suggestedPrice??null,...(photoChanged?{image_url:imageUrl}:{}),...(photosChanged?{photos}:{})}:p));
     api.insert("part_price_history",{part_id:part.id,sku:part.sku,old_cost_price:part._supplierPrice||null,new_cost_price:price||null,
       source:"supplier_cost_update",changed_by:user.supplier_name||user.supplier_code||user.username||""}).catch(()=>{});
@@ -5536,6 +5567,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
         {id:"supplierOrders", icon:"📋",label:ts("My Orders"),  roles:["supplier"],badge:supplierBookings.filter(b=>b.status==="pending").length||0},
         {id:"supplierQueries",icon:"💬",label:ts("My Queries"), roles:["supplier"],badge:supplierQueries.filter(q=>q.status==="pending").length||0},
         {id:"supplierCustomers",icon:"🎁",label:ts("My Customers"), roles:["supplier"]},
+        {id:"supplierTeam",icon:"👥",label:ts("My Team"), roles:["supplier"]},
       ]
     },
     {
@@ -7574,7 +7606,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
             supplierName={user.supplier_name||""} supplierContactPerson={supplierProfile.contact_person} supplierPhone={supplierProfile.phone}
             supplierFullName={supplierProfile.full_name} supplierAddress={supplierProfile.address} supplierTypes={supplierProfile.supplier_types}
             onSave={saveSupplierPart} onDelete={deleteSupplierPart} onRefresh={reloadSupplierParts}
-            onUpdateCostPrice={updateSupplierCostPrice} onUpdateBusinessInfo={updateSupplierBusinessInfo}
+            onUpdateCostPrice={updateSupplierCostPrice} onUpdateCatalogPart={updateCatalogPartDetails} onCatalogPhotosAutosaved={logCatalogPhotosAutosaved} partChanges={supplierPartChanges} onUpdateBusinessInfo={updateSupplierBusinessInfo}
             vehicles={vehicles} partFitments={partFitments} onAddFitment={saveFitment} onAddSelfFitment={saveSupplierSelfFitment} onDeleteFitment={deleteFitment}
             marginOptions={supplierMarginOptions} onUpdateMarginOptions={updateSupplierMarginOptions}
             onBulkUpdateSuggestedPrices={bulkUpdateSupplierSuggestedPrices}/>

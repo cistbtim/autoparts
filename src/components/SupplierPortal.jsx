@@ -278,8 +278,11 @@ function ExportPartsPdfModal({rowCount, tabLabel, selected, onToggle, onExport, 
 // from the main inventory, until an admin sets a customer-facing price.
 // ═══════════════════════════════════════════════════════════════
 
-export function SupplierPartsPage({parts=[], existingParts=[], supplierCode, supplierName="", supplierContactPerson="", supplierPhone="", supplierFullName="", supplierAddress="", supplierTypes=[], onSave, onDelete, onRefresh, onUpdateCostPrice, onUpdateBusinessInfo, vehicles=[], partFitments=[], onAddFitment, onAddSelfFitment, onDeleteFitment, marginOptions=null, onUpdateMarginOptions, onBulkUpdateSuggestedPrices}) {
+export function SupplierPartsPage({parts=[], existingParts=[], supplierCode, supplierName="", supplierContactPerson="", supplierPhone="", supplierFullName="", supplierAddress="", supplierTypes=[], onSave, onDelete, onRefresh, onUpdateCostPrice, onUpdateCatalogPart, onCatalogPhotosAutosaved, partChanges=[], onUpdateBusinessInfo, vehicles=[], partFitments=[], onAddFitment, onAddSelfFitment, onDeleteFitment, marginOptions=null, onUpdateMarginOptions, onBulkUpdateSuggestedPrices}) {
   const [editing, setEditing] = useState(null); // null | {} (new) | existing row
+  // Latest recorded edit per part (catalogue rows keyed by part id, own rows by supplier_part id) — shown as "Last edited by".
+  const lastEditFor=(kind,id)=>partChanges.find(c=>c.source_type===kind&&String(c.part_id)===String(id));
+  const [editingCatalog, setEditingCatalog] = useState(null); // existing-catalogue row having its name/OE/fitment text edited
   const [editingCost, setEditingCost] = useState(null); // existing-catalogue row having its cost price updated
   const [labelPart, setLabelPart] = useState(null); // part being label-printed (same modal admin/stockman use)
   const [fitmentTarget, setFitmentTarget] = useState(null); // {part, kind:"existing"|"self"} — row having its vehicle fits edited
@@ -344,7 +347,9 @@ export function SupplierPartsPage({parts=[], existingParts=[], supplierCode, sup
         onDelete={editing.id?async()=>{await onDelete(editing.id);setEditing(null);}:null}
         onClose={()=>setEditing(null)}/>}
 
-      {editingCost&&<SupplierCostPriceModal part={editingCost} supplierMarginOptions={marginOptions}
+      {editingCatalog&&<CatalogFitmentEditModal part={editingCatalog} onSave={onUpdateCatalogPart} onPhotosAutosaved={onCatalogPhotosAutosaved} onClose={()=>setEditingCatalog(null)}/>}
+
+      {editingCost&&<SupplierCostPriceModal part={editingCost} supplierMarginOptions={marginOptions} onPhotosAutosaved={onCatalogPhotosAutosaved}
         onSave={async(data)=>{await onUpdateCostPrice(editingCost,data);setEditingCost(null);}}
         onClose={()=>setEditingCost(null)}/>}
 
@@ -448,12 +453,13 @@ export function SupplierPartsPage({parts=[], existingParts=[], supplierCode, sup
         ) : (
           <div style={{display:"flex",flexDirection:"column",gap:8}}>
             <div style={{fontSize:12,color:"var(--text3)",marginBottom:2}}>
-              {bulkMode?ts("Tick parts to bulk-update, then pick a markup % above (only parts with a cost already set can be selected)."):ts("Name, customer price & stock are managed by admin. Click a part to update your own cost price or photo.")}
+              {bulkMode?ts("Tick parts to bulk-update, then pick a markup % above (only parts with a cost already set can be selected)."):ts("Customer price & stock are managed by admin. Click a part to update your own cost price or photo, or ✏️ Edit to correct its name / OE number / vehicle.")}
             </div>
-            {existingFiltered.map(p=><PartRow key={p.id} p={p} code={p.sku} name={p.name} readOnly
+            {existingFiltered.map(p=><PartRow key={p.id} p={p} code={p.sku} name={p.name} lastEdit={lastEditFor("catalogue",p.id)} readOnly
               priceChanged={!!(lastViewed&&p.price_updated_at&&p.price_updated_at>lastViewed)}
               onClick={bulkMode?(p._supplierPrice?()=>toggleSelect(p.id):undefined):(onUpdateCostPrice?()=>setEditingCost(p):undefined)}
               onPrintLabel={bulkMode?undefined:()=>setLabelPart(p)}
+              onEditDetails={bulkMode||!onUpdateCatalogPart?undefined:()=>setEditingCatalog(p)}
               onEditFitments={bulkMode?undefined:(onAddFitment?()=>setFitmentTarget({part:p,kind:"existing"}):undefined)}
               fitCount={partFitments.filter(pf=>String(pf.part_id)===String(p.id)).length}
               bulkMode={bulkMode} selected={selectedIds.has(p.id)} selectable={!!p._supplierPrice}/>)}
@@ -468,7 +474,7 @@ export function SupplierPartsPage({parts=[], existingParts=[], supplierCode, sup
           </div>
         ) : (
           <div style={{display:"flex",flexDirection:"column",gap:8}}>
-            {minesFiltered.map(p=><PartRow key={p.id} p={p} code={`${supplierCode}-${p.part_code}`} name={p.name} onClick={()=>setEditing(p)}
+            {minesFiltered.map(p=><PartRow key={p.id} p={p} code={`${supplierCode}-${p.part_code}`} name={p.name} lastEdit={lastEditFor("own",p.id)} onClick={()=>setEditing(p)}
               onPrintLabel={()=>setLabelPart({...p, sku:`${supplierCode}-${p.part_code}`})}
               onEditFitments={onAddSelfFitment?()=>setFitmentTarget({part:p,kind:"self"}):undefined}
               fitCount={partFitments.filter(pf=>String(pf.supplier_part_id)===String(p.id)).length}/>)}
@@ -712,7 +718,7 @@ function CustomerDiscountCard({discountPct, maxDiscountPct=0, shopWideCap=0, onS
   );
 }
 
-function PartRow({p, code, name, readOnly, priceChanged, onClick, onPrintLabel, onEditFitments, fitCount=0, bulkMode=false, selected=false, selectable=true}) {
+function PartRow({p, code, name, lastEdit, readOnly, priceChanged, onClick, onPrintLabel, onEditDetails, onEditFitments, fitCount=0, bulkMode=false, selected=false, selectable=true}) {
   const indent = bulkMode?96:76; // aligns footer/cost rows under the title, past the checkbox + photo
   return (
     <div className={onClick?"card card-hover":"card"} style={{padding:14,display:"flex",flexDirection:"column",gap:10,
@@ -738,6 +744,7 @@ function PartRow({p, code, name, readOnly, priceChanged, onClick, onPrintLabel, 
           <div style={{fontSize:15,fontWeight:600,color:"var(--text)",marginTop:2,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{name}</div>
           {(p.make||p.model)&&<div style={{fontSize:12,color:"var(--text3)",marginTop:3}}>{[p.make,p.model,p.year_range].filter(Boolean).join(" · ")}{fitCount>0&&<span> · +{fitCount} {ts("more fit")}{fitCount!==1?"s":""}</span>}</div>}
           <PartTags p={p}/>
+          {lastEdit&&<div style={{fontSize:11,color:"var(--text3)",marginTop:4}}>✏️ {ts("Last edited by")} <strong style={{color:"var(--text2)"}}>{lastEdit.changed_by||"—"}</strong> · {fmtDT(lastEdit.created_at)}</div>}
         </div>
       </div>
 
@@ -756,6 +763,10 @@ function PartRow({p, code, name, readOnly, priceChanged, onClick, onPrintLabel, 
           <span style={{fontSize:12,color:"var(--text3)"}}>{ts("Stock:")} {p.stock??0}</span>
         </div>
         <div style={{display:"flex",gap:6}}>
+          {onEditDetails&&(
+            <button type="button" title={ts("Edit name / OE number")} className="btn btn-ghost btn-xs" style={{fontSize:13}}
+              onClick={e=>{e.stopPropagation();onEditDetails();}}>{ts("✏️ Edit")}</button>
+          )}
           {onEditFitments&&(
             <button type="button" title={ts("Vehicle fits")} className="btn btn-ghost btn-xs" style={{fontSize:13}}
               onClick={e=>{e.stopPropagation();onEditFitments();}}>{ts("🚗 Fits")}{fitCount>0?` (${fitCount})`:""}</button>
@@ -770,7 +781,7 @@ function PartRow({p, code, name, readOnly, priceChanged, onClick, onPrintLabel, 
   );
 }
 
-function SupplierCostPriceModal({part, supplierMarginOptions=null, onSave, onClose}) {
+function SupplierCostPriceModal({part, supplierMarginOptions=null, onPhotosAutosaved, onSave, onClose}) {
   const marginOptions=resolveMarginOptions({supplierOptions:supplierMarginOptions,category:part.category});
   const [price, setPrice] = useState(part._supplierPrice ?? "");
   const [suggestedPrice, setSuggestedPrice] = useState(part._suggestedPrice ?? null);
@@ -826,7 +837,7 @@ function SupplierCostPriceModal({part, supplierMarginOptions=null, onSave, onClo
         <FL label={ts("Photo")}/>
         <PartPhotoUploader imageUrl={imageUrl} onChange={setImageUrl} sku={part.sku} t={{}} bucket="cars_parts"/>
         <ExtraPhotosStrip photos={photos} onChange={setPhotos} sku={part.sku}
-          autosave={newPhotos=>api.patch("parts","id",part.id,{photos:newPhotos})}
+          autosave={async newPhotos=>{const r=await api.patch("parts","id",part.id,{photos:newPhotos});onPhotosAutosaved?.(part,newPhotos);return r;}}
           onOpenLightbox={i=>setLightbox({idx:imageUrl?i+1:i})}
           onMakeCover={extraIdx=>{
             const newCover=photos[extraIdx];
@@ -1438,12 +1449,15 @@ function SupplierQueryReplyModal({query, part, onReply, onClose}) {
 // every other supplier of the same part, so it's called out clearly here. Cost/
 // price/stock/photos aren't included: those stay on this supplier's own
 // part_suppliers link row / the dedicated Cost Price flow, untouched by this.
-function CatalogFitmentEditModal({part, onSave, onClose}) {
+function CatalogFitmentEditModal({part, onSave, onPhotosAutosaved, onClose}) {
   const [name, setName] = useState(part.name||"");
   const [oe, setOe] = useState(part.oe_number||"");
   const [make, setMake] = useState(part.make||"");
   const [model, setModel] = useState(part.model||"");
   const [yearRange, setYearRange] = useState(part.year_range||"");
+  const [imageUrl, setImageUrl] = useState(part.image_url ?? "");
+  const [photos, setPhotos] = useState(()=>parseJsonArray(part.photos));
+  const [lightbox, setLightbox] = useState(null);
   const [saving, setSaving] = useState(false);
   return (
     <Overlay onClose={onClose}>
@@ -1458,10 +1472,24 @@ function CatalogFitmentEditModal({part, onSave, onClose}) {
         <div><FL label={ts("Model")}/><input className="inp" value={model} onChange={e=>setModel(e.target.value.toUpperCase())} placeholder={ts("G30, HILUX…")}/></div>
         <div><FL label={ts("Year Range")}/><input className="inp" value={yearRange} onChange={e=>setYearRange(e.target.value)} placeholder="2018-2023"/></div>
       </FG>
+      <FD>
+        <FL label={ts("Photo")}/>
+        <PartPhotoUploader imageUrl={imageUrl} onChange={setImageUrl} sku={part.sku} t={{}} bucket="cars_parts"/>
+        <ExtraPhotosStrip photos={photos} onChange={setPhotos} sku={part.sku}
+          autosave={async newPhotos=>{const r=await api.patch("parts","id",part.id,{photos:newPhotos});onPhotosAutosaved?.(part,newPhotos);return r;}}
+          onOpenLightbox={i=>setLightbox({idx:imageUrl?i+1:i})}
+          onMakeCover={extraIdx=>{
+            const newCover=photos[extraIdx];
+            if(!newCover) return;
+            setPhotos([...(imageUrl?[imageUrl]:[]), ...photos.filter((_,i)=>i!==extraIdx)]);
+            setImageUrl(newCover);
+          }}/>
+        {lightbox&&<ImgLightbox urls={[imageUrl,...photos].filter(Boolean)} startIdx={lightbox.idx} onClose={()=>setLightbox(null)}/>}
+      </FD>
       <div style={{display:"flex",gap:10}}>
         <button className="btn btn-ghost" style={{flex:1}} onClick={onClose}>{ts("Cancel")}</button>
         <button className="btn btn-primary" style={{flex:2}} disabled={saving||!name.trim()}
-          onClick={async()=>{setSaving(true);const ok=await onSave({id:part.id,name,oe_number:oe,make,model,year_range:yearRange});setSaving(false);if(ok)onClose();}}>
+          onClick={async()=>{setSaving(true);const ok=await onSave({id:part.id,name,oe_number:oe,make,model,year_range:yearRange,image_url:imageUrl||null,photos});setSaving(false);if(ok)onClose();}}>
           {saving?ts("Saving…"):ts("Save")}
         </button>
       </div>
@@ -2690,6 +2718,7 @@ export function SupplierScanStockPage({stockTakes=[], items=[], supplierCode="",
 // aren't stored on the log row itself (it only snapshots name+sku+qty), so they're
 // resolved live by matching sku back to the current catalogue/own-parts record —
 // same lookup the invoice modal's fullRecordFor uses, prefix-aware for own parts.
+const ChangeVal=({field,v})=>field==='image_url'&&v?<img src={toImgUrl(v)} alt="" style={{width:44,height:44,objectFit:'contain',borderRadius:6,background:'var(--surface2)'}} onError={e=>{e.target.style.display='none';}}/>:(v||"—");
 const ByCell=({name,role})=>(
   <td style={{fontSize:12}}>
     <div>{name||"—"}</div>
@@ -2748,7 +2777,7 @@ export function SupplierStockLogPage({logs=[], partChanges=[], existingParts=[],
       )}
       {partChanges.length>0&&(
         <>
-          <h2 style={{fontSize:16,fontWeight:700,margin:"28px 0 10px"}}>{ts("✏️ Name / Description Changes")}</h2>
+          <h2 style={{fontSize:16,fontWeight:700,margin:"28px 0 10px"}}>{ts("✏️ Part Edit History (name, details, photos)")}</h2>
           <div className="card" style={{overflow:"hidden"}}>
             <div className="tbl-wrap">
               <table className="tbl">
@@ -2761,9 +2790,9 @@ export function SupplierStockLogPage({logs=[], partChanges=[], existingParts=[],
                         <div style={{fontWeight:600}}>{c.item_name||"—"}</div>
                         {c.sku&&<div style={{fontFamily:"DM Mono,monospace",fontSize:11,color:"var(--text3)"}}>{c.sku}</div>}
                       </td>
-                      <td style={{fontSize:12}}>{c.field==="chinese_desc"?ts("Chinese Description"):ts("Name")}</td>
-                      <td style={{fontSize:12,color:"var(--text3)"}}>{c.old_value||"—"}</td>
-                      <td style={{fontSize:12}}>{c.new_value||"—"}</td>
+                      <td style={{fontSize:12}}>{{chinese_desc:ts("Chinese Description"),image_url:ts("Main photo"),photos:ts("Extra photos"),oe_number:ts("OE Number"),make:ts("Make"),model:ts("Model"),year_range:ts("Year Range"),part_code:ts("Part code"),category:ts("Category")}[c.field]||ts("Name")}</td>
+                      <td style={{fontSize:12,color:"var(--text3)"}}><ChangeVal field={c.field} v={c.old_value}/></td>
+                      <td style={{fontSize:12}}><ChangeVal field={c.field} v={c.new_value}/></td>
                       <ByCell name={c.changed_by} role={c.changed_by_role}/>
                     </tr>
                   ))}

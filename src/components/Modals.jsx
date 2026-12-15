@@ -6,6 +6,8 @@ import { api, SUPABASE_URL, SUPABASE_KEY, uploadToStorage } from "../lib/api.js"
 import { C, curSym, getSettings, updateSettings } from "../lib/settings.js";
 import { T, tSt, registerLang } from "../lib/i18n.js";
 import { nameWithTags, fmtAmt, fmtDT, fmtD, makeId, today, toImgUrl, toFullUrl, toLogoUrl, detectGeoLocation, getGpsPoint,waLink, mailLink, openPartLabelsWindow, openShelfLabelWindow, nemigaVinUrl, isChineseVin, CHINACARMART_URL, workshopRegUrl } from "../lib/helpers.js";
+import { PartQuoteHistory, PartRfqGenerator } from "./PartNoTools.jsx";
+import { normPartNo } from "../lib/partNo.js";
 import { CAR_MAKES, getCategories, DEFAULT_CATS, getBrands, getRecentLocations, OC } from "../lib/constants.js";
 import { COUNTRIES, getProvinces } from "../lib/geoData.js";
 import { CSS } from "../styles.js";
@@ -4542,6 +4544,7 @@ export function PartModal({part,onSave,onDelete,onClose,t,vehicles=[],partFitmen
       {/* ── TAB: RFQ ── */}
       {ptab==="rfq"&&(
         <div>
+          {part&&<PartRfqGenerator part={part} partSuppliers={partSuppliers} suppliers={suppliers}/>}
           {rfqTotal===0?(
             <div style={{textAlign:"center",padding:32,color:"var(--text3)"}}>
               <div style={{fontSize:32,marginBottom:8}}>📩</div>
@@ -4693,8 +4696,10 @@ export function PartModal({part,onSave,onDelete,onClose,t,vehicles=[],partFitmen
               ))}
             </div>
           )}
+          <PartQuoteHistory partId={part.id}/>
           {(()=>{
-            const avail=suppliers.filter(s=>!partSuppliers.find(ps=>ps.supplier_id===s.id));
+            // every supplier stays selectable: one supplier can carry several numbers on the same part
+            const avail=suppliers;
             if(avail.length>0){
               const mainBId=branches.find(b=>b.is_main)?.id;
               const q=(suppPartNo||"").trim().toLowerCase();
@@ -4727,7 +4732,7 @@ export function PartModal({part,onSave,onDelete,onClose,t,vehicles=[],partFitmen
                         <option value="">Select supplier...</option>
                         {avail.map(s=>(
                           <option key={s.id} value={s.id}>
-                            {s.name}{s.account_number?" · Acc: "+s.account_number:""}{s.country?" ("+s.country+")":""}
+                            {s.name}{s.account_number?" · Acc: "+s.account_number:""}{s.country?" ("+s.country+")":""}{partSuppliers.some(ps=>String(ps.supplier_id)===String(s.id))?"  ✓ linked — add another number":""}
                           </option>
                         ))}
                       </select>
@@ -4763,6 +4768,8 @@ export function PartModal({part,onSave,onDelete,onClose,t,vehicles=[],partFitmen
                           <button className="btn btn-primary" style={{alignSelf:"end",whiteSpace:"nowrap"}} onClick={()=>{
                           if(!suppId) return;
                           if(!suppPartNo.trim()){setSuppPartNoErr("Supplier part number is required");return;}
+                          const nn=normPartNo(suppPartNo);
+                          if(partSuppliers.some(ps=>String(ps.supplier_id)===String(suppId)&&normPartNo(ps.supplier_part_no)===nn)){setSuppPartNoErr("This supplier already has this number on this part");return;}
                           const rec={part_id:part.id,supplier_id:+suppId,supplier_part_no:suppPartNo.trim(),supplier_price:suppPrice?+suppPrice:null,lead_time:suppLead,min_order:+suppMinOrd};
                           onSavePartSupplier?.(rec);
                           // Head office + Cape Town branch share one code: GR ⇄ GRCT, MIT ⇄ MITCT (supplier named <name>CT)
@@ -4770,7 +4777,7 @@ export function PartModal({part,onSave,onDelete,onClose,t,vehicles=[],partFitmen
                           const cn=(chosen?.name||"").trim().toUpperCase();
                           const twinName=cn.endsWith("CT")?cn.slice(0,-2):cn+"CT";
                           const twin=chosen&&twinName&&suppliers.find(x=>(x.name||"").trim().toUpperCase()===twinName);
-                          if(twin&&!partSuppliers.find(ps=>ps.supplier_id===twin.id)) onSavePartSupplier?.({...rec,supplier_id:twin.id});
+                          if(twin&&!partSuppliers.find(ps=>ps.supplier_id===twin.id&&normPartNo(ps.supplier_part_no)===nn)) onSavePartSupplier?.({...rec,supplier_id:twin.id});
                           setSuppId("");setSuppPartNo("");setSuppPrice("");setSuppLead("");setSuppMinOrd(1);setSuppPartNoErr("");setLinkFormOpen(false);
                         }}>Link Supplier</button>
                         </FG>

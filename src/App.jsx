@@ -3,6 +3,7 @@ import { api, tolerantWrite, setDemoMode, SUPABASE_URL, SUPABASE_KEY } from "./l
 import { getSettings, updateSettings, loadSettings, C, curSym } from "./lib/settings.js";
 import { T, registerLang, getLangs, setCurrentLang, tSt, ts } from "./lib/i18n.js";
 import { nameWithTags, toImgUrl, toSaveUrl, toLogoUrl, extractDriveId, stripCacheBuster, toFullUrl, partPhotoUrls, today, fmtAmt, fmtDT, fmtD, makeId, makeToken, detectGeoLocation, waLink, mailLink, stripFlag, openPartLabelsWindow, normMake, REF_REFERRER_REWARD_DAYS } from "./lib/helpers.js";
+import { partNoKind, ensureLinks } from "./lib/partNo.js";
 import { ROLES, BRANCH_ROLES, OC, CATS_EN, CATS_ZH, CAR_MAKES, DEFAULT_CATS, getCategories, TRIAL_DAYS, getSubInfo, canAccess, CITY_PROVINCE } from "./lib/constants.js";
 import { getDynamsoftReader, decodePDF417fromImage, parseLicenceDisc } from "./lib/barcode.js";
 import { CSS } from "./styles.js";
@@ -2520,16 +2521,34 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
         }
         const quotedAt=new Date().toISOString();
         await api.delete("supplier_quote_lines","quote_request_id",qt.request_id).catch(()=>{});
+        const pnKind=partNoKind(qt.supplier_name||sup?.name);
         const rows=lis.filter(li=>+li.price>0||li.available==="No stock").map(li=>({
           id:makeId("SQL"), workshop_id:wsId||null, quote_request_id:qt.request_id, job_id:qt.job_id,
           supplier_id:qt.supplier_id||null, supplier_name:qt.supplier_name||"", vehicle_reg:qt.vehicle_reg||"",
-          part_name:li.name||"", supplier_part_no:sup?.record_part_no?((li.supplier_part_no||"").trim()||null):null, brand:li.brand||null,
+          part_id:li.part_id!=null?String(li.part_id):null, part_no_norm:li.pn_norm||null,
+          part_name:li.name||"", supplier_part_no:(sup?.record_part_no||pnKind)?((pnKind&&li.pn_norm)||(li.supplier_part_no||"").trim()||null):null, brand:li.brand||null,
           sku:(li.sku||"").trim()||null,
           price_ex_vat:+li.price_ex_vat||0, price_incl_vat:+(li.vat_incl_price||li.price)||0,
           vat_included:!qt.vat_excluded, quote_ref:qt.quote_ref||null,
           no_stock:li.available==="No stock", quoted_at:quotedAt, source:"return_quote",
         }));
-        if(rows.length) await api.insert("supplier_quote_lines",rows);
+        if(rows.length){
+          let ir=await api.insert("supplier_quote_lines",rows);
+          // part_id / part_no_norm columns not added yet → save the lines without them
+          if(ir&&!Array.isArray(ir)&&ir.code==="PGRST204") ir=await api.insert("supplier_quote_lines",rows.map(({part_id:_a,part_no_norm:_b,...r})=>r));
+          if(ir&&!Array.isArray(ir)&&(ir.code||ir.message)) console.warn("Quote lines not saved:",ir.message||ir.code);
+        }
+        // CS / Jabu / Grandmark: file each matched number under the part's Linked Suppliers (never twice, never touches prices)
+        if(pnKind){
+          let blocked=false; const addedAll=[];
+          for(const li of lis){
+            if(!li.part_id||!li.pn_norm) continue;
+            const r=await ensureLinks(pnKind,li.part_id,li.pn_norm).catch(()=>({added:[],blocked:false}));
+            addedAll.push(...r.added); if(r.blocked) blocked=true;
+          }
+          if(addedAll.length&&psLoadedRef.current) setPartSuppliers(prev=>[...prev,...addedAll]);
+          if(blocked) showToast("Number saved on the quote, but this part already has this supplier linked with another number — the database allows one number per supplier (see SQL note).","err");
+        }
       }catch(e){ console.warn("Supplier part-no save skipped:",e); }
     }
     await refreshTables("ws_supplier_quotes","workshop_job_items");
@@ -4136,9 +4155,11 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
       lead_time: data.lead_time||"",
       min_order: data.min_order||1,
     };
-    const res = await api.upsert("part_suppliers", record);
+    // A second number for a supplier already linked to this part is INSERTED (an upsert could overwrite the first one)
+    const alreadyLinked=partSuppliers.some(ps=>String(ps.part_id)===String(record.part_id)&&String(ps.supplier_id)===String(record.supplier_id));
+    const res = alreadyLinked ? await api.insert("part_suppliers", record) : await api.upsert("part_suppliers", record);
     if(!Array.isArray(res) && res?.code) {
-      showToast(`Error saving: ${res.message||res.code}`, "err");
+      showToast(res.code==="23505"?"This supplier can only have one number per part in the database yet — run the SQL note, then try again":`Error saving: ${res.message||res.code}`, "err");
       return;
     }
     if(Array.isArray(res)&&res.length){
@@ -5061,7 +5082,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
   const pendingWsBookings=wsBookings.filter(b=>b.status==="pending").length||0; // customer booking requests still awaiting a reply (nav badge)
   // Multi-word search using DEBOUNCED value — fast typing won't lag UI
   const suppNoByPart={};
-  partSuppliers.forEach(ps=>{if(ps.supplier_part_no)suppNoByPart[ps.part_id]=(suppNoByPart[ps.part_id]||[]).concat(ps.supplier_part_no.toLowerCase());});
+  partSuppliers.forEach(ps=>{if(ps.supplier_part_no)suppNoByPart[ps.part_id]=(suppNoByPart[ps.part_id]||[]).concat(ps.supplier_part_no.toLowerCase(),ps.supplier_part_no.toLowerCase().replace(/[\s-]+/g,""));});
   const supplierFilterPartIds=filterSupplier!=="__all__"
     ?new Set(partSuppliers.filter(ps=>String(ps.supplier_id)===filterSupplier).map(ps=>String(ps.part_id)))
     :null;
@@ -5131,7 +5152,8 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
       p.colour, p.part_condition, p.grade&&`grade ${p.grade}`,
       ...(suppNoByPart[p.id]||[])
     ].map(v=>(v||"").toLowerCase()).join(" ");
-    return words.every(w=>fields.includes(w));
+    // case / space / dash-insensitive too, so "dhb-611121" finds supplier number DHB611121
+    return words.every(w=>{ if(fields.includes(w)) return true; const wn=w.replace(/-+/g,""); return wn!==w&&wn.length>=4&&fields.includes(wn); });
   });
   const invSortedFp=invSort==="sku"?[...fp].sort((a,b)=>(a.sku||"").localeCompare(b.sku||"")):fp;
   const fo=orders.filter(o=>{

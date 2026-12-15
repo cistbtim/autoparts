@@ -4,6 +4,7 @@ import { api, SUPABASE_URL, SUPABASE_KEY, uploadToStorage, deleteFromStorage } f
 import { getSettings, C, curSym } from "../lib/settings.js";
 import { quoteViewText, DEFAULT_QUOTE_VIEW, fmtAmt, fmtDT, fmtD, makeId, makeToken, today, toImgUrl, partPhotoUrls, waLink, REF_NEWCOMER_BONUS_DAYS, REF_REFERRER_REWARD_DAYS, normMake, openLabelWindow, openPartLabelsWindow, openShelfLabelWindow, parseComboItems, justBrakesUrl, justBrakesHasMakePage, SAFELINE_BRAKES_URL, nemigaVinUrl, isChineseVin, CHINACARMART_URL } from "../lib/helpers.js";
 import { tSt } from "../lib/i18n.js";
+import { partNoKind, normPartNo, KIND_LABEL, findPartsByNos, searchParts, createPartForNo } from "../lib/partNo.js";
 import { CSS } from "../styles.js";
 import { ErrorBoundary, LogoSVG, ShopLogo, Overlay, MHead, FL, FG, FD, DriveImg, StatusBadge, ImgPreview, ImgLightbox, CompareLightbox, AdBanner, RenewalDocsModal } from "../components/shared.jsx";
 import { VehiclePhotoUploader, VehicleSearchBar } from "./RfqVehicles.jsx";
@@ -3698,6 +3699,54 @@ function WorkGroupsModal({items, onApply, onClose}) {
 // ═══════════════════════════════════════════════════════════════
 // SUPPLIER QUOTE MODAL — enter prices received from a supplier
 // ═══════════════════════════════════════════════════════════════
+// "Which part is this supplier number?" — shown on Return Quote save for CS / Jabu / Grandmark numbers that match
+// no library part (or several). Picks from the main parts library, creates a new part, skips, or cancels the save.
+function PartNoPicker({pick, onDone}) {
+  const [q, setQ] = useState("");
+  const [res, setRes] = useState([]);
+  const [busy, setBusy] = useState(false);
+  useEffect(()=>{
+    const t=setTimeout(()=>{ if(q.trim().length<2){ setRes([]); return; } searchParts(q).then(setRes).catch(()=>setRes([])); },350);
+    return ()=>clearTimeout(t);
+  },[q]);
+  const row=(p)=>(
+    <button key={p.id} type="button" onClick={()=>onDone(p)}
+      style={{display:"flex",flexDirection:"column",gap:1,width:"100%",textAlign:"left",padding:"8px 10px",marginBottom:5,borderRadius:8,border:"1px solid var(--border)",background:"var(--surface2)",cursor:"pointer",color:"inherit"}}>
+      <span style={{fontWeight:700,fontSize:13}}>{p.name} <span style={{fontFamily:"DM Mono,monospace",fontWeight:600,fontSize:11,color:"var(--accent)"}}>{p.sku}</span></span>
+      <span style={{fontSize:11,color:"var(--text3)"}}>{[p.make,p.model].filter(Boolean).join(" ")}{p.oe_number?` · OE ${p.oe_number}`:""}</span>
+    </button>
+  );
+  return (
+    <Overlay onClose={()=>onDone("cancel")}>
+      <MHead title="🔗 Which part is this number?" onClose={()=>onDone("cancel")}/>
+      <div style={{background:"var(--surface2)",borderRadius:10,padding:"9px 12px",marginBottom:12}}>
+        <div style={{fontSize:11,color:"var(--text3)"}}>{pick.supplierLabel} part number</div>
+        <div style={{fontFamily:"DM Mono,monospace",fontWeight:800,fontSize:16}}>{pick.norm}</div>
+        {pick.raw&&pick.raw!==pick.norm&&<div style={{fontSize:11,color:"var(--text3)"}}>typed as “{pick.raw}”</div>}
+        <div style={{fontSize:12,marginTop:3}}>Quote line: <b>{pick.name}</b></div>
+      </div>
+      {pick.cands.length>1&&(<>
+        <div style={{fontSize:12,fontWeight:700,color:"var(--yellow)",marginBottom:6}}>⚠ {pick.cands.length} parts use this number — choose one:</div>
+        {pick.cands.map(row)}
+      </>)}
+      {pick.cands.length===0&&<div style={{fontSize:12,color:"var(--text3)",marginBottom:6}}>No part in the library has this number yet. Search for the part and pick it — next time this number links automatically.</div>}
+      <input className="inp" autoFocus value={q} onChange={e=>setQ(e.target.value)} placeholder="Search library: SKU, name or OE number…" style={{marginBottom:8}}/>
+      <div style={{maxHeight:260,overflowY:"auto"}}>
+        {res.map(row)}
+        {q.trim().length>=2&&!res.length&&<div style={{fontSize:12,color:"var(--text3)",padding:6}}>No parts found.</div>}
+      </div>
+      <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:10}}>
+        <button type="button" className="btn btn-ghost" style={{flex:1}} onClick={()=>onDone("cancel")}>Cancel save</button>
+        <button type="button" className="btn btn-ghost" style={{flex:1}} onClick={()=>onDone(null)}>Skip (don't link)</button>
+        <button type="button" className="btn btn-primary" style={{flex:2}} disabled={busy}
+          onClick={async()=>{ setBusy(true); const np=await createPartForNo(pick.norm,pick.name).catch(()=>null); setBusy(false); if(np) onDone(np); else alert("Could not create the part."); }}>
+          {busy?"Creating…":`➕ Create new part ${pick.norm}`}
+        </button>
+      </div>
+    </Overlay>
+  );
+}
+
 function SupplierQuoteModal({request, existingQuote, settings={}, priceOnly=false, jobItems=null, recordPartNo=false, onSave, onDelete=null, onClose}) {
   const vatRate = +(settings?.tax_rate||0) / 100;
   const parts = (() => { try { return JSON.parse(request.parts_list||"[]"); } catch { return []; } })();
@@ -3742,6 +3791,10 @@ function SupplierQuoteModal({request, existingQuote, settings={}, priceOnly=fals
   const [showPaste, setShowPaste] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
   const [deleting,   setDeleting]   = useState(false);
+  // Part # matching (Return Quote of CS AUTO SPARES / Jabu / Grandmark only)
+  const pnKind = priceOnly ? partNoKind(request.supplier_name) : null;
+  const [pick, setPick] = useState(null);
+  const askPick = (info) => new Promise(res => setPick({...info, res}));
 
   const onOcrApply = (mapped) => {
     setPrices(prev => {
@@ -3750,7 +3803,7 @@ function SupplierQuoteModal({request, existingQuote, settings={}, priceOnly=fals
         if(row.partIdx >= 0 && row.partIdx < next.length) {
           next[row.partIdx] = {...next[row.partIdx], price: String(row.price),
             // part # only for suppliers that record them; unrecognised → keep whatever is already there
-            ...(recordPartNo&&row.partNo?{supplier_part_no:row.partNo}:{})};
+            ...((recordPartNo||pnKind)&&row.partNo?{supplier_part_no:row.partNo}:{})};
         }
       });
       return next;
@@ -3777,10 +3830,37 @@ function SupplierQuoteModal({request, existingQuote, settings={}, priceOnly=fals
   const fmt = v => `${C} ${(+v||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}`;
 
   // Supplier part # column — only for suppliers flagged "record part numbers" (e.g. CS Auto Spares)
-  const showPartNo = recordPartNo;
+  const showPartNo = recordPartNo || !!pnKind;
   const gridCols = priceOnly
     ? (showPartNo?"1fr 150px 120px":"1fr 120px")
     : `1fr${showPartNo?" 150px":""} 110px${vatExcluded&&vatRate>0?" 100px":""} 100px`;
+
+  // Unified number → library part. Auto-matches through Linked Suppliers; asks only when none / several match.
+  const resolvePartNoLines = async (lines) => {
+    const out = lines.map(l => {
+      const raw = (l.supplier_part_no||"").trim();
+      const norm = raw ? normPartNo(raw, pnKind) : "";
+      // a changed number must not keep the part it was matched to before
+      const keep = norm && l.pn_norm === norm && l.part_id;
+      return {...l, pn_norm: norm||undefined, part_id: keep ? l.part_id : undefined};
+    });
+    const need = [...new Set(out.filter(l => l.pn_norm && !l.part_id).map(l => l.pn_norm))];
+    if (!need.length) return out;
+    const found = await findPartsByNos(pnKind, need);
+    for (const norm of need) {
+      const cands = found[norm] || [];
+      let chosen = cands.length === 1 ? cands[0] : null;
+      if (cands.length !== 1) {
+        const first = out.find(l => l.pn_norm === norm);
+        const r = await askPick({norm, raw: first.supplier_part_no, name: first.name, cands, supplierLabel: KIND_LABEL[pnKind]});
+        setPick(null);
+        if (r === "cancel") return null;
+        chosen = r || null;
+      }
+      if (chosen) out.forEach(l => { if (l.pn_norm === norm) l.part_id = chosen.id; });
+    }
+    return out;
+  };
 
   const handleSave = async () => {
     setSaving(true);
@@ -3791,6 +3871,11 @@ function SupplierQuoteModal({request, existingQuote, settings={}, priceOnly=fals
       price_ex_vat: +(r.price||0) > 0 ? (vatExcluded||vatRate<=0 ? +r.price : +(+r.price/(1+vatRate)).toFixed(2)) : 0,
     }));
     try {
+      let lines = savedLines;
+      if (pnKind) {
+        lines = await resolvePartNoLines(savedLines);
+        if (!lines) { setSaving(false); return; }   // user cancelled the picker
+      }
       await onSave({
         ...(existingQuote?.id ? {id: existingQuote.id} : {}),
         request_id:    request.id,
@@ -3798,7 +3883,7 @@ function SupplierQuoteModal({request, existingQuote, settings={}, priceOnly=fals
         vehicle_reg:   request.vehicle_reg||"",
         supplier_id:   request.supplier_id||null,
         supplier_name: request.supplier_name||"",
-        line_items:    JSON.stringify(savedLines),
+        line_items:    JSON.stringify(lines),
         total:         vatIncTotal,
         vat_excluded:  vatExcluded,
         quote_ref:     quoteRef.trim()||null,
@@ -3812,6 +3897,7 @@ function SupplierQuoteModal({request, existingQuote, settings={}, priceOnly=fals
   return (
     <Overlay onClose={onClose} wide>
       <MHead title={priceOnly?"↩️ Return Quote":"💰 Enter Supplier Quote"} onClose={onClose}/>
+      {pick&&<PartNoPicker pick={pick} onDone={r=>pick.res(r)}/>}
 
       {/* Supplier + vehicle banner */}
       <div style={{background:"var(--surface2)",borderRadius:10,padding:"10px 14px",marginBottom:14,display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}}>

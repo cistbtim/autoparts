@@ -17,6 +17,16 @@ import { startVersionCheck } from './lib/versionCheck.js'
 
 startVersionCheck();
 
+// Photos have a small "<file>_thumb.jpg" copy since the thumbnail change; older photos don't, so when a
+// thumbnail 404s, show the original file instead (one retry per image).
+document.addEventListener('error', (e) => {
+  const el = e.target;
+  if (el && el.tagName === 'IMG' && /_thumb\.jpg$/.test(el.src) && !el.dataset.thumbFallback) {
+    el.dataset.thumbFallback = '1';
+    el.src = el.src.replace(/_thumb\.jpg$/, '');
+  }
+}, true);
+
 // Browsers change a focused <input type="number">'s value when the mouse wheel
 // scrolls over it — surprising and easy to trigger by accident while scrolling
 // past a Qty/Price field. Blur it on wheel instead of trying to guard every

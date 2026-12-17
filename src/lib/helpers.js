@@ -3,11 +3,14 @@ import { C, getSettings } from "./settings.js";
 // Supabase image transforms (/render/image/) are billed per original image, so they are switched off:
 // photos are shown from the original file. (Planned: save a small _thumb.jpg at upload time instead.)
 const _supThumb = (url) => url;
+// Card/list thumbnail: the small "<file>_thumb.jpg" saved at upload time. Older photos have none —
+// the global <img> error handler in main.jsx then falls back to the original file.
+const _supSmall = (url) => (url.includes('?') || /_thumb\.jpg$/.test(url)) ? url : url + '_thumb.jpg';
 
 // Convert any photo URL → thumbnail for card/grid display
 const toImgUrl = (url) => {
   if (!url) return null;
-  if (url.includes('/storage/v1/object/public/')) return _supThumb(url, 400, 75);
+  if (url.includes('/storage/v1/object/public/')) return _supSmall(url);
   const m = url.match(/\/file\/d\/([^/]+)/);
   if (m) return `https://drive.google.com/thumbnail?id=${m[1]}&sz=w200`;
   const m2 = url.match(/[?&]id=([^&]+)/);

@@ -117,7 +117,7 @@ export function printChecklistReport(job, checklist, settings, removedParts=[], 
     const note=cl.note||"";
     const photos=Array.isArray(cl.photo_urls)?cl.photo_urls:(cl.photo_url?[cl.photo_url]:[]);
     const thumbs=photos.map(photo=>{
-      const thumbUrl=toImgUrl(photo).replace(/sz=w200/,"sz=w120");
+      const thumbUrl=photo.includes("/storage/v1/object/public/")?photo:toImgUrl(photo).replace(/sz=w200/,"sz=w120"); // print windows have no thumbnail fallback, so use the original
       const m = photo.match(/\/file\/d\/([^/]+)/) || photo.match(/thumbnail[?]id=([^&]+)/) || photo.match(/[?&]id=([^&]+)/);
       const fullUrl = m ? `https://drive.google.com/uc?export=view&id=${m[1]}` : photo;
       return `<a href="${fullUrl}" target="_blank" style="cursor:pointer;text-decoration:none"><img src="${thumbUrl}" style="width:44px;height:44px;object-fit:cover;border-radius:4px;border:1px solid #e5e7eb;transition:opacity 0.2s;cursor:pointer" onmouseover="this.style.opacity='0.7'" onmouseout="this.style.opacity='1'"/></a>`;
@@ -134,7 +134,7 @@ export function printChecklistReport(job, checklist, settings, removedParts=[], 
   const naCount   = CHECKLIST_ITEMS.filter(i=>(checklist[i.key]?.status||"pending")==="na").length;
   const rpRows = removedParts.map(rp=>{
     const thumbs=(rp.photo_urls||[]).map(photo=>{
-      const thumbUrl=toImgUrl(photo).replace(/sz=w200/,"sz=w120");
+      const thumbUrl=photo.includes("/storage/v1/object/public/")?photo:toImgUrl(photo).replace(/sz=w200/,"sz=w120"); // print windows have no thumbnail fallback, so use the original
       const m = photo.match(/\/file\/d\/([^/]+)/) || photo.match(/thumbnail[?]id=([^&]+)/) || photo.match(/[?&]id=([^&]+)/);
       const fullUrl = m ? `https://drive.google.com/uc?export=view&id=${m[1]}` : photo;
       return `<a href="${fullUrl}" target="_blank" style="cursor:pointer;text-decoration:none"><img src="${thumbUrl}" style="width:44px;height:44px;object-fit:cover;border-radius:4px;border:1px solid #e5e7eb"/></a>`;
@@ -147,7 +147,7 @@ export function printChecklistReport(job, checklist, settings, removedParts=[], 
   }).join("");
   const odRows = otherDamage.map(od=>{
     const thumbs=(od.photo_urls||[]).map(photo=>{
-      const thumbUrl=toImgUrl(photo).replace(/sz=w200/,"sz=w120");
+      const thumbUrl=photo.includes("/storage/v1/object/public/")?photo:toImgUrl(photo).replace(/sz=w200/,"sz=w120"); // print windows have no thumbnail fallback, so use the original
       const m = photo.match(/\/file\/d\/([^/]+)/) || photo.match(/thumbnail[?]id=([^&]+)/) || photo.match(/[?&]id=([^&]+)/);
       const fullUrl = m ? `https://drive.google.com/uc?export=view&id=${m[1]}` : photo;
       return `<a href="${fullUrl}" target="_blank" style="cursor:pointer;text-decoration:none"><img src="${thumbUrl}" style="width:44px;height:44px;object-fit:cover;border-radius:4px;border:1px solid #e5e7eb"/></a>`;

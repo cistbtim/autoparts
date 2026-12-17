@@ -1,6 +1,6 @@
 ﻿import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { removeBackground } from "@imgly/background-removal";
-import { api, SUPABASE_URL, SUPABASE_KEY, uploadToStorage, deleteFromStorage } from "../lib/api.js";
+import { api, SUPABASE_URL, SUPABASE_KEY, uploadToStorage, uploadThumb, deleteFromStorage } from "../lib/api.js";
 import { getSettings, C, curSym } from "../lib/settings.js";
 import { fmtAmt, makeId, today, toImgUrl, toFullUrl, toSaveUrl, extractDriveId, waLink } from "../lib/helpers.js";
 import { tSt } from "../lib/i18n.js";
@@ -4209,6 +4209,7 @@ export function VehiclePhotoUploader({label, url, vehicleId, make, reg, viewName
       body: blob,
     });
     if (!resp.ok) { const t=await resp.text(); throw new Error(t||resp.statusText); }
+    await uploadThumb(bucket, path, blob);
     return `${SUPABASE_URL}/storage/v1/object/public/${bucket}/${path}`;
   };
 

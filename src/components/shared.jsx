@@ -184,7 +184,7 @@ export function DriveImg({url, alt, style, onClick, eager}) {
     `https://drive.google.com/thumbnail?id=${id}&sz=w400`,
     `https://drive.google.com/thumbnail?id=${id}&sz=w800`,
     `https://drive.google.com/uc?export=view&id=${id}`,
-  ] : isSupabase ? [url] : (url ? [url] : []);
+  ] : isSupabase ? [(url.includes('?')||/_thumb\.jpg$/.test(url))?url:url+'_thumb.jpg', url] : (url ? [url] : []);
   const [idx, setIdx] = useState(0);
   const [failed, setFailed] = useState(false);
   if (!urls.length || failed) return null;

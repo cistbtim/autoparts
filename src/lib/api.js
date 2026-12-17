@@ -210,6 +210,34 @@ export const tolerantWrite = async (write, payload) => {
   throw new Error("Save failed");
 };
 
+// Small copy of every uploaded photo, saved next to the original as "<path>_thumb.jpg" (400px wide).
+// Lists/cards show this file; Supabase's paid on-the-fly image transforms are no longer used.
+const makeThumbBlob = async (blob, maxW = 400) => {
+  const bmp = await createImageBitmap(blob);
+  const r = Math.min(1, maxW / bmp.width);
+  const w = Math.max(1, Math.round(bmp.width * r)), h = Math.max(1, Math.round(bmp.height * r));
+  const canvas = document.createElement("canvas");
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(bmp, 0, 0, w, h);
+  if (bmp.close) bmp.close();
+  return new Promise(res => canvas.toBlob(b => res(b), "image/jpeg", 0.75));
+};
+// Best-effort: never throws, never blocks the real upload from succeeding.
+export const uploadThumb = async (bucket, path, blob) => {
+  try {
+    if (!blob || !/^image\//.test(blob.type || "") || /_thumb\.jpg$/.test(path)) return;
+    const tb = await makeThumbBlob(blob);
+    if (!tb) return;
+    await fetch(`${SUPABASE_URL}/storage/v1/object/${bucket}/${encodeURIComponent(path + "_thumb.jpg").replace(/%2F/g, "/")}`, {
+      method: "PUT",
+      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, "Content-Type": "image/jpeg", "x-upsert": "true" },
+      body: tb,
+    });
+  } catch { /* thumbnail is optional */ }
+};
+
 // Upload a Blob/File to Supabase Storage and return the public URL.
 export const uploadToStorage = async (bucket, path, blob, contentType = "image/jpeg") => {
   const resp = await fetch(`${SUPABASE_URL}/storage/v1/object/${bucket}/${encodeURIComponent(path).replace(/%2F/g, "/")}`, {
@@ -218,6 +246,7 @@ export const uploadToStorage = async (bucket, path, blob, contentType = "image/j
     body: blob,
   });
   if (!resp.ok) { const txt = await resp.text(); throw new Error(txt || resp.statusText); }
+  if (/^image\//.test(contentType)) await uploadThumb(bucket, path, blob);
   return `${SUPABASE_URL}/storage/v1/object/public/${bucket}/${path}`;
 };
 
@@ -232,6 +261,11 @@ export const deleteFromStorage = async (publicUrl) => {
       method: "DELETE",
       headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` },
     });
+    // also remove the small copy, if there is one (ignored when missing)
+    fetch(`${SUPABASE_URL}/storage/v1/object/${bucket}/${path}_thumb.jpg`, {
+      method: "DELETE",
+      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` },
+    }).catch(() => {});
     return resp.ok;
   } catch { return false; }
 };

@@ -1,11 +1,8 @@
 import { C, getSettings } from "./settings.js";
 
-// Return a Supabase Storage thumbnail URL via the render/image transform API
-const _supThumb = (url, w = 400, q = 75) => {
-  const base = url.replace('/storage/v1/object/public/', '/storage/v1/render/image/public/');
-  const sep = base.includes('?') ? '&' : '?';
-  return `${base}${sep}width=${w}&quality=${q}&resize=contain`;
-};
+// Supabase image transforms (/render/image/) are billed per original image, so they are switched off:
+// photos are shown from the original file. (Planned: save a small _thumb.jpg at upload time instead.)
+const _supThumb = (url) => url;
 
 // Convert any photo URL → thumbnail for card/grid display
 const toImgUrl = (url) => {

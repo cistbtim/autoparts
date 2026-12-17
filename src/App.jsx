@@ -2,7 +2,7 @@
 import { api, tolerantWrite, setDemoMode, SUPABASE_URL, SUPABASE_KEY } from "./lib/api.js";
 import { getSettings, updateSettings, loadSettings, C, curSym } from "./lib/settings.js";
 import { T, registerLang, getLangs, setCurrentLang, tSt, ts } from "./lib/i18n.js";
-import { nameWithTags, toImgUrl, toSaveUrl, toLogoUrl, extractDriveId, stripCacheBuster, toFullUrl, partPhotoUrls, today, fmtAmt, fmtDT, fmtD, makeId, makeToken, detectGeoLocation, waLink, mailLink, stripFlag, openPartLabelsWindow, normMake, REF_REFERRER_REWARD_DAYS } from "./lib/helpers.js";
+import { sellPrice, nameWithTags, toImgUrl, toSaveUrl, toLogoUrl, extractDriveId, stripCacheBuster, toFullUrl, partPhotoUrls, today, fmtAmt, fmtDT, fmtD, makeId, makeToken, detectGeoLocation, waLink, mailLink, stripFlag, openPartLabelsWindow, normMake, REF_REFERRER_REWARD_DAYS } from "./lib/helpers.js";
 import { partNoKind, ensureLinks } from "./lib/partNo.js";
 import { ROLES, BRANCH_ROLES, OC, CATS_EN, CATS_ZH, CAR_MAKES, DEFAULT_CATS, getCategories, TRIAL_DAYS, getSubInfo, canAccess, CITY_PROVINCE } from "./lib/constants.js";
 import { getDynamsoftReader, decodePDF417fromImage, parseLicenceDisc } from "./lib/barcode.js";
@@ -2484,7 +2484,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
     const match=workshopJobItems.find(i=>i.id===itemId);
     if(!match||!(price>0)) return;
     const mu=+(match.markup_pct||workshopProfile?.default_markup_pct||0);
-    const newPrice=+(price*(1+mu/100)).toFixed(2);
+    const newPrice=sellPrice(price,mu,!!workshopProfile?.round_price_10); // rounds up to a multiple of 10 when the workshop setting is on
     const patch={cost_price:price,unit_price:newPrice,total:+(newPrice*(+match.qty||1)).toFixed(2),markup_pct:mu};
     if(!auto&&["highest","lowest"].includes(workshopProfile?.quote_price_rule)) patch.price_locked=true;
     await api.patch("workshop_job_items","id",itemId,patch).catch(()=>{});

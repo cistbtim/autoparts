@@ -2,7 +2,7 @@
 import { createWorker } from "tesseract.js";
 import { api, SUPABASE_URL, SUPABASE_KEY, uploadToStorage, deleteFromStorage } from "../lib/api.js";
 import { getSettings, C, curSym } from "../lib/settings.js";
-import { quoteViewText, DEFAULT_QUOTE_VIEW, fmtAmt, fmtDT, fmtD, makeId, makeToken, today, toImgUrl, partPhotoUrls, waLink, REF_NEWCOMER_BONUS_DAYS, REF_REFERRER_REWARD_DAYS, normMake, openLabelWindow, openPartLabelsWindow, openShelfLabelWindow, parseComboItems, justBrakesUrl, justBrakesHasMakePage, SAFELINE_BRAKES_URL, nemigaVinUrl, isChineseVin, CHINACARMART_URL } from "../lib/helpers.js";
+import { sellPrice, effMarkupPct, quoteViewText, DEFAULT_QUOTE_VIEW, fmtAmt, fmtDT, fmtD, makeId, makeToken, today, toImgUrl, partPhotoUrls, waLink, REF_NEWCOMER_BONUS_DAYS, REF_REFERRER_REWARD_DAYS, normMake, openLabelWindow, openPartLabelsWindow, openShelfLabelWindow, parseComboItems, justBrakesUrl, justBrakesHasMakePage, SAFELINE_BRAKES_URL, nemigaVinUrl, isChineseVin, CHINACARMART_URL } from "../lib/helpers.js";
 import { tSt } from "../lib/i18n.js";
 import { partNoKind, normPartNo, KIND_LABEL, findPartsByNos, searchParts, createPartForNo } from "../lib/partNo.js";
 import { CSS } from "../styles.js";
@@ -5278,6 +5278,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
   // "Send job card" to a mechanic / painter: a short WhatsApp-ready message + a read-only link to this
   // job's details and car photos (public ?jobcard=<token> page, no prices or customer details).
   const [sendMech, setSendMech] = useState(null); // {role,name,phone,contactId,contacts,save,link,msg,err,busy,copied}
+  const round10 = !!wsProfile?.round_price_10; // workshop setting: customer prices round UP to a multiple of 10
   const ownerWsId = job.workshop_id||wsProfile?.id||null;
   // The recipient's name + role travel inside the link, so the mechanic / painter never has to type or choose them
   const withTo=(base,name,role)=>base+(name?`&name=${encodeURIComponent(name)}&role=${role}`:"");
@@ -8245,7 +8246,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
             const markup = +editMarkupVal;
             if (!isNaN(markup) && markup !== +(item.markup_pct||0)) {
               const costP = +(item.cost_price||0);
-              const newPrice = costP > 0 ? +(costP * (1 + markup/100)).toFixed(2) : +(item.unit_price||0);
+              const newPrice = costP > 0 ? sellPrice(costP, markup, round10) : +(item.unit_price||0);
               await onSaveItem({...item, markup_pct: markup, unit_price: newPrice, total: newPrice * (+item.qty||1)});
             }
             setEditMarkupId(null);
@@ -8287,12 +8288,12 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
             let costField = {};
             if (sel) {
               markup = +be.markup||0;
-              price = +(sel.price*(1+markup/100)).toFixed(2);
+              price = sellPrice(sel.price, markup, round10);
               costField = {cost_price: sel.price};
             } else {
               if (isNaN(price)) price = +item.unit_price||0;
               if (price !== +item.unit_price) markup = costP > 0 ? +((price/costP - 1)*100).toFixed(1) : +(item.markup_pct||0);
-              else if (!isNaN(markup) && markup !== +(item.markup_pct||0)) price = costP > 0 ? +(costP*(1+markup/100)).toFixed(2) : +(item.unit_price||0);
+              else if (!isNaN(markup) && markup !== +(item.markup_pct||0)) price = costP > 0 ? sellPrice(costP, markup, round10) : +(item.unit_price||0);
               else markup = +(item.markup_pct||0);
             }
             // One save for numbers + description (onSaveItem writes the whole row, so a separate
@@ -8423,7 +8424,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
           // ── Order from spare shop (Option A + B) ────────────────────
           const orderFromSpareShop = async (item, sc, markupPct) => {
             const mu = +markupPct||0;
-            const sellP = +(sc.price*(1+mu/100)).toFixed(2);
+            const sellP = sellPrice(sc.price, mu, round10);
             // A) Apply price to job item
             await onSaveItem({...item, cost_price:sc.price, markup_pct:mu, unit_price:sellP, total:sellP*(+item.qty||1)});
             // B) Create Purchase Order for the spare shop
@@ -8542,7 +8543,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
               <div style={{display:"flex",flexDirection:"column",gap:8,marginBottom:16}}>
                 {pricePopup.costs.map((sc,i)=>{
                   const markup=+pricePopup.markup||0;
-                  const sellP=+(sc.price*(1+markup/100)).toFixed(2);
+                  const sellP=sellPrice(sc.price, markup, round10);
                   const isSel=pricePopup.selIdx===i;
                   return (
                     <div key={i} onClick={()=>setPricePopup(p=>({...p,selIdx:i}))}
@@ -8607,7 +8608,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
                     <button disabled={disabled}
                       onClick={async()=>{
                         const markup=+pricePopup.markup||0;
-                        const sellP=+(sc.price*(1+markup/100)).toFixed(2);
+                        const sellP=sellPrice(sc.price, markup, round10);
                         const lockPick=["highest","lowest"].includes(wsProfile?.quote_price_rule);
                         await onSaveItem({...pricePopup.item,cost_price:sc.price,markup_pct:markup,unit_price:sellP,total:sellP*(+pricePopup.item.qty||1),...(lockPick?{price_locked:true}:{})});
                         setPricePopup(null);
@@ -8659,7 +8660,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
               </div>
               {wsShopPartView.currentItem&&(()=>{
                 const markup=defaultMarkup||0;
-                const sellP=+(wsShopPartView.price*(1+markup/100)).toFixed(2);
+                const sellP=sellPrice(wsShopPartView.price, markup, round10);
                 return (
                   <div style={{display:"flex",flexDirection:"column",gap:8}}>
                     <button onClick={()=>orderFromSpareShop(wsShopPartView.currentItem,wsShopPartView,markup)}
@@ -8799,7 +8800,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
                       <div style={{flex:1,minWidth:0}}>
                         <span style={lbl}>Markup</span>
                         <div style={{position:"relative"}}>
-                          <input type="number" inputMode="decimal" min="0" step="0.1" value={be.markup} onChange={e=>{const m=e.target.value; setBigEdit(prev=>{const nx={...prev,markup:m}; if(prev.selIdx!=null&&prev.costs?.[prev.selIdx]) nx.price=String(+(prev.costs[prev.selIdx].price*(1+(+m||0)/100)).toFixed(2)); return nx;});}} style={{...field,paddingRight:38,color:"#d97706"}}/>
+                          <input type="number" inputMode="decimal" min="0" step="0.1" value={be.markup} onChange={e=>{const m=e.target.value; setBigEdit(prev=>{const nx={...prev,markup:m}; if(prev.selIdx!=null&&prev.costs?.[prev.selIdx]) nx.price=String(sellPrice(prev.costs[prev.selIdx].price, +m||0, round10)); return nx;});}} style={{...field,paddingRight:38,color:"#d97706"}}/>
                           <span style={{position:"absolute",right:16,top:"50%",transform:"translateY(-50%)",fontSize:18,fontWeight:800,color:"#d97706"}}>%</span>
                         </div>
                       </div>
@@ -8960,7 +8961,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
                   {showC(item)&&supCosts.length>0&&(
                     <div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:10}}>
                       {supCosts.map((sc,i)=>{
-                        const sellP=+(sc.price*(1+defaultMarkup/100)).toFixed(2);
+                        const sellP=sellPrice(sc.price, defaultMarkup, round10);
                         const isShop=!!sc.isShop;
                         return (
                         <span key={i}
@@ -9005,7 +9006,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
                         <span style={{fontSize:10,color:"var(--text3)",fontWeight:600,flexShrink:0}}>{t.wsqtMarkup}</span>
                         {editMarkupId===item.id
                           ?<input autoFocus type="number" min="0" step="0.1" value={editMarkupVal} onChange={e=>setEditMarkupVal(e.target.value)} onBlur={()=>commitMarkup(item)} onKeyDown={e=>{if(e.key==="Enter")commitMarkup(item);if(e.key==="Escape")setEditMarkupId(null);}} style={{width:56,fontFamily:"Rajdhani,sans-serif",fontSize:13,fontWeight:700,padding:"2px 5px",borderRadius:5,border:"1px solid #f59e0b",background:"var(--surface2)",color:"var(--text1)"}}/>
-                          :<span onClick={()=>openBigEdit(item)} style={{fontFamily:"Rajdhani,sans-serif",fontWeight:700,fontSize:13,cursor:itemsLocked?"default":"pointer",color:"#f59e0b",borderBottom:itemsLocked?"none":"1px dashed rgba(251,191,36,.4)"}}>{item.markup_pct||0}%</span>
+                          :<span onClick={()=>openBigEdit(item)} style={{fontFamily:"Rajdhani,sans-serif",fontWeight:700,fontSize:13,cursor:itemsLocked?"default":"pointer",color:"#f59e0b",borderBottom:itemsLocked?"none":"1px dashed rgba(251,191,36,.4)"}}>{round10?effMarkupPct(item):(item.markup_pct||0)}%</span>
                         }
                       </>}
                       <button type="button" disabled={itemsLocked} onClick={()=>onSaveItem({...item,price_locked:!item.price_locked})}
@@ -9092,7 +9093,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
                   {showC(item)&&supCosts.length>0&&(
                     <div style={{display:"flex",flexDirection:"column",gap:3,marginTop:4}}>
                       {supCosts.map((sc,i)=>{
-                        const sellP=+(sc.price*(1+defaultMarkup/100)).toFixed(2);
+                        const sellP=sellPrice(sc.price, defaultMarkup, round10);
                         const isShop=!!sc.isShop;
                         return (
                         <span key={i} title={isShop?(sc.part_id?`Part# ${sc.part_id} — click for details`:"Click for spare shop details"):(defaultMarkup>0?`Cost ${fmtAmt(sc.price)} + ${defaultMarkup}% = ${fmtAmt(sellP)}`:"Click to set cost price")}
@@ -9145,7 +9146,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
                       {+(item.cost_price||0)>0&&<span style={{color:"var(--text3)"}}>Cost {fmtAmt(item.cost_price)} ·</span>}
                       {editMarkupId===item.id
                         ?<input autoFocus type="number" min="0" step="0.1" value={editMarkupVal} onChange={e=>setEditMarkupVal(e.target.value)} onBlur={()=>commitMarkup(item)} onKeyDown={e=>{if(e.key==="Enter")commitMarkup(item);if(e.key==="Escape")setEditMarkupId(null);}} style={{width:50,textAlign:"right",fontFamily:"Rajdhani,sans-serif",fontSize:11,padding:"1px 4px",borderRadius:4,border:"1px solid #f59e0b",background:"var(--surface2)",color:"#f59e0b"}}/>
-                        :<span onClick={()=>{if(!itemsLocked){setEditMarkupId(item.id);setEditMarkupVal(String(item.markup_pct||0));setEditPriceId(null);}}} title={itemsLocked?"":"Click to edit markup %"} style={{cursor:itemsLocked?"default":"pointer",color:"#f59e0b",fontWeight:600,borderBottom:itemsLocked?"none":"1px dashed rgba(251,191,36,.4)"}}>+{item.markup_pct||0}%</span>
+                        :<span onClick={()=>{if(!itemsLocked){setEditMarkupId(item.id);setEditMarkupVal(String(item.markup_pct||0));setEditPriceId(null);}}} title={itemsLocked?"":"Click to edit markup %"} style={{cursor:itemsLocked?"default":"pointer",color:"#f59e0b",fontWeight:600,borderBottom:itemsLocked?"none":"1px dashed rgba(251,191,36,.4)"}}>+{round10?effMarkupPct(item):(item.markup_pct||0)}%</span>
                       }
                       <span>markup</span>
                     </div>
@@ -9410,6 +9411,17 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
                   both money-sensitive — kept out of the mechanic tier same as the customer
                   quote/invoice screens elsewhere in this file. Sending the initial parts
                   request above stays open to mechanics since it never shows a price. */}
+              {round10&&wsRole!=="mechanic"&&!invoice&&!wsLocked&&items.some(i=>i.type==="part"&&!i.price_locked&&(+i.unit_price||0)>0&&(+i.unit_price||0)%10!==0)&&(
+                <button onClick={async()=>{
+                  const rows=items.filter(i=>i.type==="part"&&!i.price_locked&&(+i.unit_price||0)>0);
+                  const roundUp=v=>Math.ceil(Math.round((+v||0)*100)/1000)*10; // integer cents, up to next multiple of 10
+                  const todo=rows.filter(i=>roundUp(i.unit_price)!==+i.unit_price);
+                  if(!todo.length||!window.confirm(`Round ${todo.length} unlocked part price${todo.length!==1?"s":""} on this job UP to the next multiple of 10? Locked prices and labour are not touched.`)) return;
+                  for(const i of todo){ const p=roundUp(i.unit_price); await onSaveItem({...i,unit_price:p,total:p*(+i.qty||1)}); }
+                }} title="Round every unlocked part price on this job up to a multiple of 10 (locked prices and labour are not changed)" style={{display:"flex",alignItems:"center",justifyContent:"center",gap:6,padding:"9px 12px",borderRadius:10,border:"1px solid rgba(34,197,94,.3)",background:"rgba(34,197,94,.08)",color:"#22c55e",fontWeight:700,fontSize:12,cursor:"pointer"}}>
+                  🔢 Round unlocked prices to 10
+                </button>
+              )}
               {wsRole!=="mechanic"&&wsSupplierRequests.filter(r=>r.job_id===job.id).length>0&&(
                 <button onClick={()=>setReturnQuoteOpen(true)} style={{display:"flex",alignItems:"center",justifyContent:"center",gap:6,padding:"9px 12px",borderRadius:10,border:"1px solid rgba(56,189,248,.3)",background:"rgba(56,189,248,.08)",color:"#38bdf8",fontWeight:700,fontSize:12,cursor:"pointer"}}>
                   ↩️ {t.wsqtReturnQuote}
@@ -10039,6 +10051,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
           wsStock={wsStock}
           wsId={wsId}
           defaultMarkupPct={wsProfile?.default_markup_pct||0}
+          round10={round10}
           onSaveService={onSaveWsService}
           onDeleteService={onDeleteWsService}
           onAdd={async(comboItemList)=>{ for(const it of comboItemList) await onSaveItem({...it,job_id:job.id}); setAddingItem(null); }}
@@ -10053,6 +10066,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
           wsServices={wsServices}
           existingItems={items}
           defaultMarkupPct={wsProfile?.default_markup_pct||0}
+          round10={round10}
           onSave={async(item)=>{ await onSaveItem({...item,job_id:job.id}); }}
           onClose={()=>setAddingItem(null)}
           onGoToStock={onGoToStock}
@@ -12275,7 +12289,7 @@ function JobPhotoSlot({label, value, onChange, reg}) {
 // ═══════════════ ADD COMBO MODAL ═══════════════
 // Pick a service combo (e.g. Oil Service) → adds the labour line + all bundled
 // parts to the job in one click. Part prices resolve live from workshop stock.
-function WorkshopComboModal({wsServices=[], wsStock=[], wsId=null, defaultMarkupPct=0, onSaveService, onDeleteService, onAdd, onClose}) {
+function WorkshopComboModal({wsServices=[], wsStock=[], wsId=null, defaultMarkupPct=0, round10=false, onSaveService, onDeleteService, onAdd, onClose}) {
   const combos=wsServices.filter(s=>parseComboItems(s).length>0);
   const [selected,setSelected]=useState(null);   // the chosen service
   const [lines,setLines]=useState([]);           // preview lines
@@ -12298,7 +12312,7 @@ function WorkshopComboModal({wsServices=[], wsStock=[], wsId=null, defaultMarkup
     const st=c.ws_stock_id?stockList.find(s=>String(s.id)===String(c.ws_stock_id)):null;
     const cost=+(st?.unit_cost||0);
     const listPrice=+(st?.unit_price||0)||(+c.unit_price||0);
-    if(st&&cost>0&&defaultMarkupPct>0) return {st,cost,markup:defaultMarkupPct,price:+(cost*(1+defaultMarkupPct/100)).toFixed(2)};
+    if(st&&cost>0&&defaultMarkupPct>0) return {st,cost,markup:defaultMarkupPct,price:sellPrice(cost, defaultMarkupPct, round10)};
     if(st&&cost>0){const mp=listPrice>0?+((listPrice/cost-1)*100).toFixed(1):0;return {st,cost,markup:mp,price:listPrice||cost};}
     return {st,cost:0,markup:defaultMarkupPct,price:listPrice};
   };
@@ -12484,7 +12498,7 @@ function WorkshopComboModal({wsServices=[], wsStock=[], wsId=null, defaultMarkup
   );
 }
 
-function WorkshopItemModal({type, wsStock=[], wsServices=[], existingItems=[], defaultMarkupPct=0, onSave, onClose, onGoToStock, onRefresh, wsId=null, parts=[], partFitments=[], vehicles=[], vehicleMake="", vehicleModel="", vehicleLabel="", savedCyl=0, engineCyl=0, onRememberCyl, savedOil=0, engineOil=0, vehicleVin="", vehicleYear="", vehicleEngine="", onRememberOil,linkedBranchId=null, linkedBranchName="", mainBranchId=null, t}) {
+function WorkshopItemModal({type, wsStock=[], wsServices=[], existingItems=[], defaultMarkupPct=0, round10=false, onSave, onClose, onGoToStock, onRefresh, wsId=null, parts=[], partFitments=[], vehicles=[], vehicleMake="", vehicleModel="", vehicleLabel="", savedCyl=0, engineCyl=0, onRememberCyl, savedOil=0, engineOil=0, vehicleVin="", vehicleYear="", vehicleEngine="", onRememberOil,linkedBranchId=null, linkedBranchName="", mainBranchId=null, t}) {
   const [desc,        setDesc]        = useState("");
   const [qty,         setQty]         = useState(1);
   const [price,       setPrice]       = useState("");
@@ -12657,7 +12671,7 @@ function WorkshopItemModal({type, wsStock=[], wsServices=[], existingItems=[], d
     if(cost>0&&defaultMarkupPct>0){
       setCostPrice(cost);
       setMarkupPct(defaultMarkupPct);
-      setPrice(String(+(cost*(1+defaultMarkupPct/100)).toFixed(2)));
+      setPrice(String(sellPrice(cost, defaultMarkupPct, round10)));
     } else if(cost>0){
       setCostPrice(cost);
       const mp=listPrice>0?+((listPrice/cost-1)*100).toFixed(1):0;
@@ -12685,7 +12699,7 @@ function WorkshopItemModal({type, wsStock=[], wsServices=[], existingItems=[], d
     if(type==="part"&&cost>0&&defaultMarkupPct>0){
       setCostPrice(cost);
       setMarkupPct(defaultMarkupPct);
-      setPrice(String(+(cost*(1+defaultMarkupPct/100)).toFixed(2)));
+      setPrice(String(sellPrice(cost, defaultMarkupPct, round10)));
     } else if(type==="part"&&cost>0){
       setCostPrice(cost);
       const mp=listPrice>0?+((listPrice/cost-1)*100).toFixed(1):0;

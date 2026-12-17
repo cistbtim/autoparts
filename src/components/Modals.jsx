@@ -353,6 +353,13 @@ export function WorkshopProfilePage({profile,onSave,wsRole="main",wsId,branches=
             <div style={{fontSize:11,color:"var(--text3)",marginTop:3}}>Auto-applied when a supplier cost is tapped in Parts &amp; Labour</div>
           </div>
           <div>
+            <FL label="Round customer prices up to R10"/>
+            <label style={{display:"flex",alignItems:"center",gap:8,fontSize:13,cursor:"pointer"}}>
+              <input type="checkbox" checked={!!f.round_price_10} onChange={e=>s("round_price_10",e.target.checked)}/> Round part prices up to a multiple of 10
+            </label>
+            <div style={{fontSize:11,color:"var(--text3)",marginTop:3}}>Prices worked out from cost + markup (Return Quote, markup changes, new parts) go up to the next 10 — 731.25 → 740, 780 stays 780. Locked and manually typed prices and labour are never changed.</div>
+          </div>
+          <div>
             <FL label="Quote using"/>
             <select className="inp" value={f.quote_price_rule||"latest"} onChange={e=>s("quote_price_rule",e.target.value)}>
               <option value="latest">Latest supplier price (default)</option>

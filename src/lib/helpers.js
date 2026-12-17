@@ -794,3 +794,18 @@ export const toIntlPhone = (countryCode, local) => {
 // Digits-only key for comparing phone numbers regardless of "+", spaces or a local leading zero
 // (last 9 digits, so "0833927725" and "+27833927725" match).
 export const phoneKey = (p) => (p || "").replace(/\D/g, "").slice(-9);
+
+// Sell price from cost + markup %. With round10 (workshop setting) it is integer-cent maths, then rounded UP
+// to the next multiple of 10 (780 stays 780; 731.25 -> 740). Without it: the original 2-decimal result.
+export const sellPrice = (cost, markupPct, round10 = false) => {
+  if (!round10) return +((+cost) * (1 + (+markupPct || 0) / 100)).toFixed(2);
+  const c = Math.round((+cost || 0) * 100);
+  const bp = Math.round((+markupPct || 0) * 100);
+  const p = Math.round(c * (10000 + bp) / 10000);
+  return (Math.ceil(p / 1000) * 1000) / 100;
+};
+// Actual markup % of a job line (from its cost and unit price), 1 decimal — what is shown when prices are rounded.
+export const effMarkupPct = (item) => {
+  const c = +item.cost_price || 0, p = +item.unit_price || 0;
+  return c > 0 ? +((p / c - 1) * 100).toFixed(1) : (+item.markup_pct || 0);
+};

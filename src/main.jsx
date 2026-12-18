@@ -23,6 +23,7 @@ document.addEventListener('error', (e) => {
   const el = e.target;
   if (el && el.tagName === 'IMG' && /_thumb\.jpg$/.test(el.src) && !el.dataset.thumbFallback) {
     el.dataset.thumbFallback = '1';
+    e.stopPropagation(); // keep the image's own onError (often "hide it") from firing for this first, expected miss
     el.src = el.src.replace(/_thumb\.jpg$/, '');
   }
 }, true);

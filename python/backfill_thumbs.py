@@ -9,7 +9,6 @@ have a thumbnail are skipped. Never changes or deletes originals.
 """
 import io, os, sys, time, urllib.parse
 import requests
-from concurrent.futures import ThreadPoolExecutor
 from PIL import Image, ImageOps
 
 BUCKET = "cars_parts"
@@ -25,19 +24,19 @@ RUN = "--run" in sys.argv
 LIMIT = int(sys.argv[sys.argv.index("--limit") + 1]) if "--limit" in sys.argv else None
 
 def list_dir(prefix):
-    out, off = [], 0
+    out, off, PAGE = [], 0, 200
     while True:
-        r = requests.post(f"{URL}/storage/v1/object/list/{BUCKET}", headers=H, timeout=60,
-                          json={"prefix": prefix, "limit": 1000, "offset": off, "sortBy": {"column": "name", "order": "asc"}})
-        r.raise_for_status(); batch = r.json(); out += batch
-        if len(batch) < 1000: return out
-        off += 1000
-
-def walk(prefix=""):
-    for it in list_dir(prefix):
-        path = f"{prefix}{it['name']}"
-        if it.get("id") is None: yield from walk(path + "/")   # folder
-        else: yield path
+        for attempt in range(8):                      # big buckets make Supabase time out (544): retry with a pause
+            try:
+                r = requests.post(f"{URL}/storage/v1/object/list/{BUCKET}", headers=H, timeout=90,
+                                  json={"prefix": prefix, "limit": PAGE, "offset": off, "sortBy": {"column": "name", "order": "asc"}})
+                r.raise_for_status(); break
+            except Exception as e:
+                if attempt == 7: raise
+                time.sleep(3 * (attempt + 1))
+        batch = r.json(); out += batch
+        if len(batch) < PAGE: return out
+        off += PAGE
 
 def q(p): return urllib.parse.quote(p, safe="/")
 
@@ -54,20 +53,46 @@ def make_thumb(path):
                      headers={**H, "Content-Type": "image/jpeg", "x-upsert": "false"}, data=buf.getvalue())
     return u.ok or "already exists" in u.text.lower() or u.status_code in (400, 409)
 
-print("Listing files ...")
-files = list(walk())
-have = {f for f in files if f.endswith("_thumb.jpg")}
-todo = [f for f in files if f.lower().endswith(EXT) and not f.endswith("_thumb.jpg") and (f + "_thumb.jpg") not in have]
-print(f"{len(files)} files, {len(have)} thumbnails exist, {len(todo)} photos still need one")
-if not RUN: print("Dry run. Add --run to create them."); sys.exit()
-if LIMIT: todo = todo[:LIMIT]
-ok = bad = 0; t0 = time.time()
-def work(f):
-    try: return f, make_thumb(f)
-    except Exception as e: return f, str(e)
-with ThreadPoolExecutor(6) as ex:
-    for i, (f, r) in enumerate(ex.map(work, todo), 1):
-        if r is True: ok += 1
-        else: bad += 1; print("FAILED", f, r)
-        if i % 100 == 0: print(f"{i}/{len(todo)}  ok={ok} failed={bad}  {time.time()-t0:.0f}s")
-print(f"Done. created={ok} failed={bad}")
+import queue, threading
+lock = threading.Lock()
+ok = bad = seen = skipped = 0; t0 = time.time()
+Q = queue.Queue(); Q.put("")
+WORKERS = 12
+
+def handle(prefix):
+    """List one folder, make missing thumbnails for its photos, queue its sub-folders."""
+    global ok, bad, seen, skipped
+    items = list_dir(prefix)
+    names = {it["name"] for it in items if it.get("id") is not None}
+    todo, c_ok, c_bad, c_skip, c_seen = [], 0, 0, 0, 0
+    for it in items:
+        n = it["name"]
+        if it.get("id") is None: Q.put(f"{prefix}{n}/"); continue
+        c_seen += 1
+        if n.endswith("_thumb.jpg") or not n.lower().endswith(EXT): continue
+        if n + "_thumb.jpg" in names: c_skip += 1; continue
+        todo.append(prefix + n)
+    for f in todo:
+        if not RUN: c_ok += 1; continue
+        try: good = make_thumb(f)
+        except Exception as e: good = str(e)
+        if good is True: c_ok += 1
+        else: c_bad += 1; print("FAILED", f, good, flush=True)
+    with lock:
+        ok += c_ok; bad += c_bad; skipped += c_skip; seen += c_seen
+        print(f"[{time.time()-t0:.0f}s] {prefix or '/'}: {len(todo)} | seen={seen} created={ok} failed={bad} already_had={skipped}", flush=True)
+
+def worker():
+    while True:
+        try: prefix = Q.get(timeout=20)
+        except queue.Empty:
+            if Q.unfinished_tasks == 0: return
+            continue
+        try: handle(prefix)
+        except Exception as e: print("FOLDER FAILED", prefix, e, flush=True)
+        finally: Q.task_done()
+
+print(f"Working through folders ({WORKERS} at a time) ...", flush=True)
+ts = [threading.Thread(target=worker, daemon=True) for _ in range(WORKERS)]
+[t.start() for t in ts]; [t.join() for t in ts]
+print(f"Done. {'created' if RUN else 'would create'}={ok} failed={bad} already_had={skipped} files_seen={seen}")

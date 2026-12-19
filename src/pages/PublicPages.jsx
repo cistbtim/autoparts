@@ -1,5 +1,7 @@
 ﻿import { useState, useEffect, useRef } from "react";
-import { api, SUPABASE_URL, SUPABASE_KEY, uploadToStorage } from "../lib/api.js";
+import { api, tolerantWrite, SUPABASE_URL, SUPABASE_KEY, uploadToStorage } from "../lib/api.js";
+import { QuoteFields } from "../components/QuoteFields.jsx";
+import { EMPTY_QUOTE, validateQuote, quoteValues } from "../lib/quoteForm.js";
 import { toImgUrl, toFullUrl, fmtAmt, waLink, makeId, isChineseVin, CHINACARMART_URL, groupedRowsHtml, buildQuoteView } from "../lib/helpers.js";
 import { getSettings, curSym } from "../lib/settings.js";
 import { T } from "../lib/i18n.js";
@@ -31,9 +33,11 @@ const detectDeviceLang = (availableCodes) => {
 
 export function RfqReplyPage({token,lang}) {
   const [inq,setInq]=useState(null);const [loaded,setLoaded]=useState(false);
-  const [rp,setRp]=useState("");const [rs,setRs]=useState("");const [rn,setRn]=useState("");
-  const [supplierPartNo,setSupplierPartNo]=useState("");
+  const [form,setForm]=useState(EMPTY_QUOTE);const [errors,setErrors]=useState({});
+  const [sending,setSending]=useState(false);const [submitErr,setSubmitErr]=useState("");
   const [done,setDone]=useState(false);const [err,setErr]=useState("");
+  const setSupplierPartNo=(partNo)=>setForm(f=>({...f,partNo}));
+  const change=(k,v)=>{setForm(f=>({...f,[k]:v}));setErrors(e=>({...e,[k]:undefined}));setSubmitErr("");};
   useEffect(()=>{
     api.get("inquiries",`rfq_token=eq.${token}&select=*`).then(async r=>{
       if(Array.isArray(r)&&r.length>0){
@@ -59,12 +63,25 @@ export function RfqReplyPage({token,lang}) {
     });
   },[]);
   const submit = async()=>{
-    if(!rp&&!rs){setErr("Enter price or stock");return;}
-    await api.patch("inquiries","rfq_token",token,{
-      reply_price:rp?+rp:null, reply_stock:rs?+rs:null,
-      reply_notes:rn, supplier_part_no:supplierPartNo,
-      status:"replied", replied_at:new Date().toISOString()
-    });
+    const found=validateQuote(form);
+    setErrors(found);
+    if(Object.keys(found).length) return;
+    const v=quoteValues(form);
+    const supplierPartNo=v.partNo;
+    setSending(true);setSubmitErr("");
+    try {
+      // tolerantWrite: if the new columns have not been added yet, the reply is still saved without them
+      await tolerantWrite(body=>api.patch("inquiries","rfq_token",token,body),{
+        reply_price:v.price, reply_stock:v.stock,
+        reply_lead_days:v.lead, reply_vat:v.vat, reply_source:"portal",
+        reply_notes:v.notes, supplier_part_no:supplierPartNo,
+        status:"replied", replied_at:new Date().toISOString()
+      });
+    } catch {
+      setSubmitErr("Your quote was not saved. Please check your connection and try again.");
+      setSending(false);
+      return;
+    }
     // Auto-update part_suppliers with supplier's part number if provided
     // Uses dual-condition PATCH (part_id + supplier_id)
     if(supplierPartNo && inq.part_id && inq.supplier_id){
@@ -81,7 +98,7 @@ export function RfqReplyPage({token,lang}) {
             },
             body:JSON.stringify({
               supplier_part_no:supplierPartNo,
-              last_price:rp?+rp:null,
+              last_price:v.price,
               last_reply_date:new Date().toISOString().slice(0,10)
             })
           }
@@ -128,22 +145,9 @@ export function RfqReplyPage({token,lang}) {
                 </div>
               </div>
 
-              <FD>
-                <FL label="Your Part Number / Reference *"/>
-                <input className="inp" value={supplierPartNo} onChange={e=>setSupplierPartNo(e.target.value)}
-                  placeholder="Your internal part number or reference code"
-                  style={{fontFamily:"DM Mono,monospace",borderColor:supplierPartNo?"rgba(52,211,153,.5)":"var(--border)"}}/>
-                {supplierPartNo
-                  ? <div style={{fontSize:12,color:"var(--green)",marginTop:4}}>✓ Pre-filled from our records — please confirm or update if needed</div>
-                  : <div style={{fontSize:12,color:"var(--text3)",marginTop:4}}>Please enter your part number — it will be saved for future orders</div>}
-              </FD>
-              <FG>
-                <div><FL label="Your Price *"/><input className="inp" type="number" value={rp} onChange={e=>setRp(e.target.value)} placeholder="0"/></div>
-                <div><FL label="Available Stock *"/><input className="inp" type="number" value={rs} onChange={e=>setRs(e.target.value)}/></div>
-              </FG>
-              <FD><FL label="Notes (lead time, MOQ, conditions...)"/><textarea className="inp" value={rn} onChange={e=>setRn(e.target.value)} placeholder="e.g. 7 days lead time, min order 10pcs..."/></FD>
-              {err&&<p style={{color:"var(--red)",fontSize:13,marginBottom:10}}>⚠ {err}</p>}
-              <button className="btn btn-primary" style={{width:"100%",padding:13}} onClick={submit}>Submit My Quotation</button>
+              <QuoteFields idPrefix="rfq" value={form} errors={errors} onChange={change}/>
+              {(submitErr||Object.values(errors).some(Boolean))&&<p role="alert" style={{color:"var(--red)",fontSize:13,marginBottom:10}}>{submitErr||"Please fix the highlighted fields."}</p>}
+              <button className="btn btn-primary" style={{width:"100%",padding:13}} disabled={sending} onClick={submit}>{sending?"Submitting...":"Submit My Quotation"}</button>
             </>
           )}
         </div>

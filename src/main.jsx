@@ -15,7 +15,8 @@ import '@fontsource/dm-mono/500.css'
 import App from './App.jsx'
 import { startVersionCheck } from './lib/versionCheck.js'
 
-startVersionCheck();
+// Not on the supplier batch form: an auto-reload would wipe what a supplier has typed but not saved.
+if (!new URLSearchParams(window.location.search).has('rfqb')) startVersionCheck();
 
 // Photos have a small "<file>_thumb.jpg" copy since the thumbnail change; older photos don't, so when a
 // thumbnail 404s, show the original file instead (one retry per image).

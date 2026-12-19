@@ -15,6 +15,7 @@ import { WorkshopPage, WsShareButtons } from "./components/Workshop.jsx";
 import { MarketplaceAdminPage } from "./components/MarketplaceAdmin.jsx";
 import { WorkshopTour, tourSeenKey } from "./components/WorkshopTour.jsx";
 import { HelpPage } from "./pages/HelpPage.jsx";
+import { RfqBatchPortalPage } from "./pages/RfqBatchPortal.jsx";
 import { HelpIcon } from "./components/HelpIcon.jsx";
 import { helpUrl } from "./lib/tutorials.js";
 import { SystemMapPage } from "./components/SystemMap.jsx";
@@ -186,6 +187,9 @@ export default function App() {
 
   // Public Help Center (?help or ?help=<tutorial id>) — no login, no settings needed
   if(new URLSearchParams(window.location.search).has("help")) return <HelpPage/>;
+  // Supplier batch quote (?rfqb=<batch_token>) — public, one link per supplier
+  const rfqbToken = new URLSearchParams(window.location.search).get("rfqb");
+  if(rfqbToken!==null) return <RfqBatchPortalPage token={rfqbToken}/>;
   const rfqToken = new URLSearchParams(window.location.search).get("rfq");
   if(rfqToken) return <RfqReplyPage token={rfqToken} lang={lang}/>;
   const rfqQuoteToken = new URLSearchParams(window.location.search).get("rfq_quote");

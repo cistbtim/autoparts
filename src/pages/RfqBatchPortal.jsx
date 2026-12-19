@@ -1,10 +1,11 @@
 // Public supplier page ?rfqb=<batch_token>: quote every part in one batch.
 // Reads and writes only through the two security definer RPCs in docs/supplier_batch_quote.sql.
 import { useState, useEffect, useCallback } from "react";
-import { SUPABASE_URL, SUPABASE_KEY } from "../lib/api.js";
+import { api, SUPABASE_URL, SUPABASE_KEY } from "../lib/api.js";
 import { CSS } from "../styles.js";
 import { ShopHeader } from "../components/ShopHeader.jsx";
 import { PORTAL_BG, CARD_TINTS } from "../lib/portalColors.js";
+import { PartPhoto } from "../components/PartPhoto.jsx";
 import { QuoteFields } from "../components/QuoteFields.jsx";
 import { validateQuote, quoteValues, hasQuoteInput } from "../lib/quoteForm.js";
 
@@ -62,6 +63,7 @@ export function RfqBatchPortalPage({ token }) {
   const [cards, setCards] = useState([]);
   const [summary, setSummary] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [photos, setPhotos] = useState({}); // part SKU -> image_url
 
   const load = useCallback(async () => {
     if (!token || token.length < 12) { setState("invalid"); return; }
@@ -73,6 +75,14 @@ export function RfqBatchPortalPage({ token }) {
       setBranchId(res.branch_id || null);
       setCards((res.lines || []).map(toCard));
       setState("ok");
+      // Photos are extra: the form works without them.
+      const skus = (res.lines || []).map((l) => l.part_sku).filter(Boolean);
+      if (skus.length) {
+        const list = skus.map((s) => encodeURIComponent(`"${s.replace(/["\\]/g, "")}"`)).join(",");
+        api.get("parts", `sku=in.(${list})&select=sku,image_url`)
+          .then((rows) => { if (Array.isArray(rows)) setPhotos(Object.fromEntries(rows.map((p) => [p.sku, p.image_url]))); })
+          .catch(() => {});
+      }
     } catch { setState("error"); }
   }, [token]);
 
@@ -160,6 +170,7 @@ export function RfqBatchPortalPage({ token }) {
               <h2 style={{ fontSize: 15, lineHeight: 1.35, overflowWrap: "anywhere" }}>{line.part_name}</h2>
               {card.quoted && <span style={{ flexShrink: 0, fontSize: 12, fontWeight: 700, color: "var(--green)", border: "1px solid var(--green)", borderRadius: 999, padding: "2px 10px" }}>Quoted</span>}
             </div>
+            <div style={{ marginTop: 10 }}><PartPhoto url={photos[line.part_sku]} name={line.part_name} /></div>
             <dl style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 12px", fontSize: 13, margin: "10px 0 14px" }}>
               <dt style={{ color: "var(--text3)" }}>Our SKU</dt>
               <dd style={{ margin: 0, fontFamily: "DM Mono,monospace", overflowWrap: "anywhere" }}>{line.part_sku || "—"}</dd>

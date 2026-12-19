@@ -151,4 +151,22 @@ revoke all on function public.submit_rfq_batch_line(text, text, text, numeric, i
 grant execute on function public.get_rfq_batch(text) to anon, authenticated;
 grant execute on function public.submit_rfq_batch_line(text, text, text, numeric, integer, integer, text, text) to anon, authenticated;
 
+-- "Prices are": what this supplier chose on their most recent quote, so the batch page can pre-select it.
+create or replace function public.get_rfq_default_vat(p_token text)
+returns text
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select q.reply_vat from inquiries q
+  where length(p_token) >= 12
+    and q.supplier_id = (select max(supplier_id) from inquiries where batch_token = p_token)
+    and q.reply_vat is not null
+  order by q.replied_at desc nulls last
+  limit 1;
+$$;
+revoke all on function public.get_rfq_default_vat(text) from public;
+grant execute on function public.get_rfq_default_vat(text) to anon, authenticated;
+
 notify pgrst, 'reload schema';

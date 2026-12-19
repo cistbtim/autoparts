@@ -1,7 +1,7 @@
 import { NOTES_MAX, PART_NO_MAX } from "../lib/quoteForm.js";
 
 // The quote inputs shown by both supplier portals. 16px text stops phones zooming in on focus.
-export function QuoteFields({ idPrefix, value, errors = {}, onChange }) {
+export function QuoteFields({ idPrefix, value, errors = {}, onChange, vatHint }) {
   const set = (k) => (e) => onChange(k, e.target.value);
   const needsLead = +value.stock > 0;
 
@@ -33,7 +33,7 @@ export function QuoteFields({ idPrefix, value, errors = {}, onChange }) {
           <option value="" disabled>Choose one</option>
           <option value="excl">Excluding VAT</option>
           <option value="incl">Including VAT</option>
-        </select>)}
+        </select>, vatHint)}
       {field("stock", "Available stock *", (p) => <input {...p} inputMode="numeric" placeholder="e.g. 5" />, "Quantity you have. 0 means no stock.")}
       {field("lead", `Lead time (days)${needsLead ? " *" : ""}`, (p) => <input {...p} inputMode="numeric" placeholder="e.g. 3" />, "0 = same day")}
       {field("notes", "Notes (MOQ, conditions...)", (p) => <textarea {...p} maxLength={NOTES_MAX} />)}

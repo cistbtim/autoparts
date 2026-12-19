@@ -6,6 +6,7 @@ import { CSS } from "../styles.js";
 import { ShopHeader } from "../components/ShopHeader.jsx";
 import { PORTAL_BG, CARD_TINTS } from "../lib/portalColors.js";
 import { PartPhoto } from "../components/PartPhoto.jsx";
+import { readVat, saveVat } from "../lib/vatMemory.js";
 import { QuoteFields } from "../components/QuoteFields.jsx";
 import { validateQuote, quoteValues, hasQuoteInput } from "../lib/quoteForm.js";
 
@@ -21,11 +22,14 @@ const rpc = async (fn, args) => {
 
 const str = (v) => (v === null || v === undefined ? "" : String(v));
 
-const toCard = (line) => ({
+const VAT_HINT = "Filled in from your last choice. Change it if this price is different.";
+
+const toCard = (line, defaultVat) => ({
   line,
+  vatAuto: !line.reply_vat && !!defaultVat, // filled in for them, not typed
   form: {
     partNo: str(line.supplier_part_no), price: str(line.reply_price), stock: str(line.reply_stock),
-    lead: str(line.reply_lead_days), vat: str(line.reply_vat), notes: str(line.reply_notes),
+    lead: str(line.reply_lead_days), vat: str(line.reply_vat) || defaultVat, notes: str(line.reply_notes),
   },
   quoted: line.reply_price !== null && line.reply_price !== undefined,
   locked: line.status !== "pending" && line.status !== "replied",
@@ -73,7 +77,9 @@ export function RfqBatchPortalPage({ token }) {
       if (res?.state !== "ok") { setState(res?.state === "expired" ? "expired" : "invalid"); return; }
       setSupplier(res.supplier_name || "");
       setBranchId(res.branch_id || null);
-      setCards((res.lines || []).map(toCard));
+      // The RPC may not be installed yet: the choice remembered on this phone is the fallback.
+      const defaultVat = (await rpc("get_rfq_default_vat", { p_token: token }).catch(() => null)) || readVat(res.supplier_name);
+      setCards((res.lines || []).map((l) => toCard(l, defaultVat)));
       setState("ok");
       // Photos are extra: the form works without them.
       const skus = (res.lines || []).map((l) => l.part_sku).filter(Boolean);
@@ -93,10 +99,14 @@ export function RfqBatchPortalPage({ token }) {
   const change = (id, key, val) => {
     setSummary(null);
     setCards((cs) => cs.map((c) => {
-      if (c.line.id !== id) return c;
+      if (c.line.id !== id) {
+        // One VAT choice also fills the parts that have no price yet.
+        if (key !== "vat" || c.locked || c.quoted || c.form.price || (c.form.vat && !c.vatAuto)) return c;
+        return { ...c, form: { ...c.form, vat: val }, vatAuto: true, errors: { ...c.errors, vat: undefined } };
+      }
       const errors = { ...c.errors };
       delete errors[key];
-      return { ...c, form: { ...c.form, [key]: val }, errors, error: "", dirty: true, saved: false };
+      return { ...c, form: { ...c.form, [key]: val }, errors, error: "", dirty: true, saved: false, vatAuto: key === "vat" ? false : c.vatAuto };
     }));
   };
 
@@ -117,6 +127,7 @@ export function RfqBatchPortalPage({ token }) {
         else patchCard(id, { saving: false, error: res?.error || "This quote could not be saved." });
         return false;
       }
+      saveVat(supplier, v.vat);
       patchCard(id, { saving: false, saved: true, dirty: false, quoted: true });
       return true;
     } catch {
@@ -129,7 +140,7 @@ export function RfqBatchPortalPage({ token }) {
   const submitAll = async () => {
     setBusy(true);
     setSummary(null);
-    const todo = cards.filter((c) => !c.locked && c.dirty && hasQuoteInput(c.form));
+    const todo = cards.filter((c) => !c.locked && c.dirty && hasQuoteInput(c.vatAuto ? { ...c.form, vat: "" } : c.form));
     let failed = 0;
     const nowQuoted = new Set(cards.filter((c) => c.quoted).map((c) => c.line.id));
     for (const card of todo) {
@@ -187,7 +198,7 @@ export function RfqBatchPortalPage({ token }) {
             {card.locked
               ? <p style={{ fontSize: 13, color: "var(--text3)" }}>This item is closed and can no longer be changed.</p>
               : <>
-                <QuoteFields idPrefix={line.id} value={card.form} errors={card.errors} onChange={(k, v) => change(line.id, k, v)} />
+                <QuoteFields idPrefix={line.id} value={card.form} errors={card.errors} vatHint={card.vatAuto ? VAT_HINT : ""} onChange={(k, v) => change(line.id, k, v)} />
                 {card.error && <p role="alert" style={{ color: "var(--red)", fontSize: 13, marginBottom: 10 }}>{card.error}</p>}
                 <button className="btn btn-ghost" style={{ width: "100%", minHeight: 44 }} disabled={card.saving || busy} onClick={() => saveCard(card)}>
                   {card.saving ? "Saving..." : card.saved ? "Saved" : "Save this quote"}

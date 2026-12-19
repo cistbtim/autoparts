@@ -1,6 +1,8 @@
 ﻿import { useState, useEffect, useRef } from "react";
 import { api, tolerantWrite, SUPABASE_URL, SUPABASE_KEY, uploadToStorage } from "../lib/api.js";
 import { QuoteFields } from "../components/QuoteFields.jsx";
+import { ShopHeader } from "../components/ShopHeader.jsx";
+import { PORTAL_BG } from "../lib/portalColors.js";
 import { EMPTY_QUOTE, validateQuote, quoteValues } from "../lib/quoteForm.js";
 import { toImgUrl, toFullUrl, fmtAmt, waLink, makeId, isChineseVin, CHINACARMART_URL, groupedRowsHtml, buildQuoteView } from "../lib/helpers.js";
 import { getSettings, curSym } from "../lib/settings.js";
@@ -108,13 +110,10 @@ export function RfqReplyPage({token,lang}) {
     setDone(true);
   };
   return (
-    <div style={{background:"var(--bg)",minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
+    <div style={{background:PORTAL_BG,minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
       <style>{CSS}</style>
       <div style={{width:"100%",maxWidth:480}}>
-        <div style={{textAlign:"center",marginBottom:24}}>
-          <ShopLogo settings={getSettings()} size="md" style={{width:"100%",maxWidth:"100%",maxHeight:100,objectFit:"contain",height:"auto",margin:"0 auto"}}/>
-          <div style={{color:"var(--text3)",fontSize:12,marginTop:6}}>Supplier Quotation Portal</div>
-        </div>
+        {loaded&&<ShopHeader branchId={inq?.branch_id}/>}
         <div className="card" style={{padding:26}}>
           {!loaded&&<p style={{color:"var(--text3)",textAlign:"center",padding:30}}>Loading...</p>}
           {err&&<div style={{color:"var(--red)",textAlign:"center",padding:30}}>⚠ {err}</div>}

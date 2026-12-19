@@ -34,6 +34,7 @@ begin
   return jsonb_build_object(
     'state', 'ok',
     'supplier_name', (select max(supplier_name) from inquiries where batch_token = p_token),
+    'branch_id', (select max(branch_id::text) from inquiries where batch_token = p_token),  -- which shop is asking
     'lines', (
       select jsonb_agg(jsonb_build_object(
         'id', i.id,

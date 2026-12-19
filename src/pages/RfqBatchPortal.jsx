@@ -2,9 +2,9 @@
 // Reads and writes only through the two security definer RPCs in docs/supplier_batch_quote.sql.
 import { useState, useEffect, useCallback } from "react";
 import { SUPABASE_URL, SUPABASE_KEY } from "../lib/api.js";
-import { getSettings } from "../lib/settings.js";
 import { CSS } from "../styles.js";
-import { ShopLogo } from "../components/shared.jsx";
+import { ShopHeader } from "../components/ShopHeader.jsx";
+import { PORTAL_BG, CARD_TINTS } from "../lib/portalColors.js";
 import { QuoteFields } from "../components/QuoteFields.jsx";
 import { validateQuote, quoteValues, hasQuoteInput } from "../lib/quoteForm.js";
 
@@ -35,14 +35,11 @@ const toCard = (line) => ({
   error: "",
 });
 
-const Shell = ({ children }) => (
-  <div style={{ background: "var(--bg)", minHeight: "100vh", padding: 16 }}>
+const Shell = ({ branchId, children }) => (
+  <div style={{ background: PORTAL_BG, minHeight: "100vh", padding: 16 }}>
     <style>{CSS}</style>
     <div style={{ width: "100%", maxWidth: 480, margin: "0 auto" }}>
-      <div style={{ textAlign: "center", margin: "8px 0 20px" }}>
-        <ShopLogo settings={getSettings()} size="md" style={{ width: "100%", maxWidth: "100%", maxHeight: 100, objectFit: "contain", height: "auto", margin: "0 auto" }} />
-        <div style={{ color: "var(--text3)", fontSize: 12, marginTop: 6 }}>Supplier Quotation Portal</div>
-      </div>
+      <ShopHeader branchId={branchId} />
       {children}
     </div>
   </div>
@@ -61,6 +58,7 @@ const Message = ({ title, text, children }) => (
 export function RfqBatchPortalPage({ token }) {
   const [state, setState] = useState("loading"); // loading | ok | invalid | expired | error
   const [supplier, setSupplier] = useState("");
+  const [branchId, setBranchId] = useState(null);
   const [cards, setCards] = useState([]);
   const [summary, setSummary] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -72,6 +70,7 @@ export function RfqBatchPortalPage({ token }) {
       const res = await rpc("get_rfq_batch", { p_token: token });
       if (res?.state !== "ok") { setState(res?.state === "expired" ? "expired" : "invalid"); return; }
       setSupplier(res.supplier_name || "");
+      setBranchId(res.branch_id || null);
       setCards((res.lines || []).map(toCard));
       setState("ok");
     } catch { setState("error"); }
@@ -142,18 +141,21 @@ export function RfqBatchPortalPage({ token }) {
   );
 
   return (
-    <Shell>
+    <Shell branchId={branchId}>
       <div style={{ textAlign: "center", marginBottom: 18 }}>
         <h1 style={{ fontSize: 20 }}>Request for Quotation</h1>
         <div style={{ color: "var(--text2)", fontSize: 14, marginTop: 4 }}>{supplier}</div>
         <div style={{ color: "var(--text3)", fontSize: 13, marginTop: 4 }}>{cards.length} {cards.length === 1 ? "part" : "parts"}</div>
       </div>
 
-      {cards.map((card) => {
+      {cards.map((card, index) => {
         const { line } = card;
+        const tint = CARD_TINTS[index % CARD_TINTS.length];
         const vehicle = [line.part_make, line.part_model, line.part_year].filter(Boolean).join(" / ");
         return (
-          <section key={line.id} className="card" style={{ padding: 16, marginBottom: 14 }}>
+          // --surface2 is the input fill: white inputs stay readable on the tinted card
+          <section key={line.id} className="card" style={{ padding: 16, marginBottom: 20, background: tint.bg, border: `2px solid ${tint.edge}`, "--surface2": "var(--surface)" }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: "var(--text2)", marginBottom: 6 }}>Part {index + 1} of {cards.length}</div>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "flex-start" }}>
               <h2 style={{ fontSize: 15, lineHeight: 1.35, overflowWrap: "anywhere" }}>{line.part_name}</h2>
               {card.quoted && <span style={{ flexShrink: 0, fontSize: 12, fontWeight: 700, color: "var(--green)", border: "1px solid var(--green)", borderRadius: 999, padding: "2px 10px" }}>Quoted</span>}

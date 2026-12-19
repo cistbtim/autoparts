@@ -178,3 +178,4 @@ Radius hierarchy: 8px for controls (buttons, inputs, chips), 14px for cards and 
 | 2026-10-25 | Initial design system written from the existing `src/styles.js` tokens | Owner asked for a DESIGN.md so UI work stays consistent and moves toward a more commercial, polished look. Documented what exists first, then added rules (one primary action, no emoji icons for new work, state coverage, translation-safe layouts). |
 | 2026-10-25 | Keep pink table-row hover | Existing intentional house style; recorded so it is never "cleaned up". |
 | 2026-10-25 | Keep orange as the only accent; light workspace + dark sidebar | Matches current brand and the use scene (bright workshops and counters). |
+| 2026-12-19 | Supplier quote pages: cool page background, one light tint per part card, header shows the asking shop | Owner asked, so suppliers can tell parts apart on a phone. Tints live in `src/lib/portalColors.js` and are for these pages only. |

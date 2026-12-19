@@ -39,7 +39,7 @@ const toCard = (line) => ({
 const Shell = ({ branchId, children }) => (
   <div style={{ background: PORTAL_BG, minHeight: "100vh", padding: 16 }}>
     <style>{CSS}</style>
-    <div style={{ width: "100%", maxWidth: 480, margin: "0 auto" }}>
+    <div className="portal-wrap">
       <ShopHeader branchId={branchId} />
       {children}
     </div>
@@ -165,6 +165,8 @@ export function RfqBatchPortalPage({ token }) {
         return (
           // --surface2 is the input fill: white inputs stay readable on the tinted card
           <section key={line.id} className="card" style={{ padding: 16, marginBottom: 20, background: tint.bg, border: `2px solid ${tint.edge}`, "--surface2": "var(--surface)" }}>
+            <div className="portal-cols">
+            <div>
             <div style={{ fontSize: 12, fontWeight: 700, color: "var(--text2)", marginBottom: 6 }}>Part {index + 1} of {cards.length}</div>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "flex-start" }}>
               <h2 style={{ fontSize: 15, lineHeight: 1.35, overflowWrap: "anywhere" }}>{line.part_name}</h2>
@@ -179,6 +181,8 @@ export function RfqBatchPortalPage({ token }) {
               <dt style={{ color: "var(--text3)" }}>Qty requested</dt>
               <dd style={{ margin: 0, fontFamily: "Rajdhani,sans-serif", fontWeight: 700, fontSize: 18 }}>{line.qty_requested}</dd>
             </dl>
+            </div>
+            <div>
 
             {card.locked
               ? <p style={{ fontSize: 13, color: "var(--text3)" }}>This item is closed and can no longer be changed.</p>
@@ -189,6 +193,8 @@ export function RfqBatchPortalPage({ token }) {
                   {card.saving ? "Saving..." : card.saved ? "Saved" : "Save this quote"}
                 </button>
               </>}
+            </div>
+            </div>
           </section>
         );
       })}

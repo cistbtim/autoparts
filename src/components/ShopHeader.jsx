@@ -26,7 +26,7 @@ export function ShopHeader({ branchId }) {
     <header style={{ textAlign: "center", margin: "8px 0 20px", minHeight: 62 }}>
       {logo && <img src={logo} alt="" referrerPolicy="no-referrer" onError={(e) => { e.target.style.display = "none"; }}
         // Same width as the cards below; the height cap only stops a square logo filling the screen.
-        style={{ width: "100%", height: "auto", maxHeight: 240, objectFit: "contain", borderRadius: "var(--radius)", display: "block", marginBottom: 10 }} />}
+        style={{ width: "100%", height: "auto", maxHeight: 340, objectFit: "contain", borderRadius: "var(--radius)", display: "block", marginBottom: 10 }} />}
       <div style={{ fontFamily: "Rajdhani,sans-serif", fontWeight: 700, fontSize: 26, color: "var(--text)", lineHeight: 1.2 }}>{name}</div>
       {contact && <div style={{ color: "var(--text2)", fontSize: 12, marginTop: 4 }}>{contact}</div>}
       <div style={{ color: "var(--text3)", fontSize: 12, marginTop: 4 }}>Supplier Quotation Portal</div>

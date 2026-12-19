@@ -116,7 +116,7 @@ export function RfqReplyPage({token,lang}) {
   return (
     <div style={{background:PORTAL_BG,minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
       <style>{CSS}</style>
-      <div style={{width:"100%",maxWidth:480}}>
+      <div className="portal-wrap">
         {loaded&&<ShopHeader branchId={inq?.branch_id}/>}
         <div className="card" style={{padding:26}}>
           {!loaded&&<p style={{color:"var(--text3)",textAlign:"center",padding:30}}>Loading...</p>}
@@ -125,6 +125,8 @@ export function RfqReplyPage({token,lang}) {
           {inq&&!done&&(
             <>
               <MHead title="📩 Request for Quotation" onClose={()=>{}} />
+              <div className="portal-cols">
+              <div>
               <PartPhoto url={photo} name={inq.part_name}/>
               <div style={{background:"var(--surface2)",borderRadius:10,padding:14,marginBottom:18,border:"1px solid var(--border)"}}>
                 <FG cols="1fr 1fr"><div><FL label="Part"/><div style={{fontWeight:600}}>{inq.part_name}</div></div><div><FL label="SKU"/><div style={{fontFamily:"DM Mono,monospace",fontSize:12}}>{inq.part_sku||"—"}</div></div><div><FL label="Qty Requested"/><div style={{fontWeight:700,color:"var(--accent)",fontSize:16}}>{inq.qty_requested}</div></div><div><FL label="Inquiry ID"/><div style={{fontSize:12,color:"var(--text3)"}}>{inq.id}</div></div></FG>
@@ -149,9 +151,13 @@ export function RfqReplyPage({token,lang}) {
                 </div>
               </div>
 
+              </div>
+              <div>
               <QuoteFields idPrefix="rfq" value={form} errors={errors} onChange={change}/>
               {(submitErr||Object.values(errors).some(Boolean))&&<p role="alert" style={{color:"var(--red)",fontSize:13,marginBottom:10}}>{submitErr||"Please fix the highlighted fields."}</p>}
               <button className="btn btn-primary" style={{width:"100%",padding:13}} disabled={sending} onClick={submit}>{sending?"Submitting...":"Submit My Quotation"}</button>
+              </div>
+              </div>
             </>
           )}
         </div>

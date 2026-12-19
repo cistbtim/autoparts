@@ -298,4 +298,7 @@ select.inp{cursor:pointer}textarea.inp{resize:vertical;min-height:72px}
 .help-icon{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:22px;height:22px;border-radius:50%;background:rgba(96,165,250,.14);border:1px solid rgba(96,165,250,.35);color:var(--blue);font-size:13px;font-weight:800;line-height:1;text-decoration:none;cursor:pointer;transition:all .15s;font-family:'DM Sans',sans-serif}
 .help-icon:hover,.help-icon:focus-visible{background:var(--blue);color:#fff;transform:scale(1.12)}
 .help-icon.help-icon-lg{width:34px;height:34px;font-size:17px}
+/* Supplier quote pages: one narrow column on phones, wide with two columns on a PC */
+.portal-wrap{width:100%;max-width:480px;margin:0 auto}
+@media(min-width:900px){.portal-wrap{max-width:960px}.portal-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;align-items:start}}
 `;

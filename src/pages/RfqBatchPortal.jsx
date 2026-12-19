@@ -7,6 +7,7 @@ import { ShopHeader } from "../components/ShopHeader.jsx";
 import { PORTAL_BG, CARD_TINTS } from "../lib/portalColors.js";
 import { PartPhoto } from "../components/PartPhoto.jsx";
 import { readVat, saveVat } from "../lib/vatMemory.js";
+import { VatGate, VatBar } from "../components/VatChoice.jsx";
 import { QuoteFields } from "../components/QuoteFields.jsx";
 import { validateQuote, quoteValues, hasQuoteInput } from "../lib/quoteForm.js";
 
@@ -22,14 +23,12 @@ const rpc = async (fn, args) => {
 
 const str = (v) => (v === null || v === undefined ? "" : String(v));
 
-const VAT_HINT = "Filled in from your last choice. Change it if this price is different.";
-
-const toCard = (line, defaultVat) => ({
+const toCard = (line) => ({
   line,
-  vatAuto: !line.reply_vat && !!defaultVat, // filled in for them, not typed
+  savedVat: str(line.reply_vat), // what the stored quote says
   form: {
     partNo: str(line.supplier_part_no), price: str(line.reply_price), stock: str(line.reply_stock),
-    lead: str(line.reply_lead_days), vat: str(line.reply_vat) || defaultVat, notes: str(line.reply_notes),
+    lead: str(line.reply_lead_days), vat: "", notes: str(line.reply_notes),
   },
   quoted: line.reply_price !== null && line.reply_price !== undefined,
   locked: line.status !== "pending" && line.status !== "replied",
@@ -67,6 +66,7 @@ export function RfqBatchPortalPage({ token }) {
   const [cards, setCards] = useState([]);
   const [summary, setSummary] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [vat, setVat] = useState(""); // one "Prices are" setting for the whole page
   const [photos, setPhotos] = useState({}); // part SKU -> image_url
 
   const load = useCallback(async () => {
@@ -77,9 +77,11 @@ export function RfqBatchPortalPage({ token }) {
       if (res?.state !== "ok") { setState(res?.state === "expired" ? "expired" : "invalid"); return; }
       setSupplier(res.supplier_name || "");
       setBranchId(res.branch_id || null);
-      // The RPC may not be installed yet: the choice remembered on this phone is the fallback.
-      const defaultVat = (await rpc("get_rfq_default_vat", { p_token: token }).catch(() => null)) || readVat(res.supplier_name);
-      setCards((res.lines || []).map((l) => toCard(l, defaultVat)));
+      // Already on this request, else their last quote (the RPC may not be installed yet), else this phone.
+      setVat((res.lines || []).find((l) => l.reply_vat)?.reply_vat
+        || (await rpc("get_rfq_default_vat", { p_token: token }).catch(() => null))
+        || readVat(res.supplier_name));
+      setCards((res.lines || []).map(toCard));
       setState("ok");
       // Photos are extra: the form works without them.
       const skus = (res.lines || []).map((l) => l.part_sku).filter(Boolean);
@@ -99,23 +101,30 @@ export function RfqBatchPortalPage({ token }) {
   const change = (id, key, val) => {
     setSummary(null);
     setCards((cs) => cs.map((c) => {
-      if (c.line.id !== id) {
-        // One VAT choice also fills the parts that have no price yet.
-        if (key !== "vat" || c.locked || c.quoted || c.form.price || (c.form.vat && !c.vatAuto)) return c;
-        return { ...c, form: { ...c.form, vat: val }, vatAuto: true, errors: { ...c.errors, vat: undefined } };
-      }
+      if (c.line.id !== id) return c;
       const errors = { ...c.errors };
       delete errors[key];
-      return { ...c, form: { ...c.form, [key]: val }, errors, error: "", dirty: true, saved: false, vatAuto: key === "vat" ? false : c.vatAuto };
+      return { ...c, form: { ...c.form, [key]: val }, errors, error: "", dirty: true, saved: false };
     }));
   };
+
+  const chooseVat = (val) => {
+    setSummary(null);
+    setVat(val);
+    saveVat(supplier, val);
+    setCards((cs) => cs.map((c) => ({ ...c, saved: false })));
+  };
+
+  // A stored quote whose VAT setting differs from the one now chosen at the top.
+  const vatChanged = (c) => !c.locked && c.quoted && !!c.savedVat && c.savedVat !== vat;
 
   // Saves one card. Returns true when it was stored.
   const saveCard = async (card) => {
     const id = card.line.id;
-    const errors = validateQuote(card.form);
+    const form = { ...card.form, vat };
+    const errors = validateQuote(form);
     if (Object.keys(errors).length) { patchCard(id, { errors, error: "" }); return false; }
-    const v = quoteValues(card.form);
+    const v = quoteValues(form);
     patchCard(id, { saving: true, errors: {}, error: "" });
     try {
       const res = await rpc("submit_rfq_batch_line", {
@@ -128,7 +137,7 @@ export function RfqBatchPortalPage({ token }) {
         return false;
       }
       saveVat(supplier, v.vat);
-      patchCard(id, { saving: false, saved: true, dirty: false, quoted: true });
+      patchCard(id, { saving: false, saved: true, dirty: false, quoted: true, savedVat: v.vat });
       return true;
     } catch {
       patchCard(id, { saving: false, error: "Not saved. Check your connection and try again." });
@@ -140,7 +149,7 @@ export function RfqBatchPortalPage({ token }) {
   const submitAll = async () => {
     setBusy(true);
     setSummary(null);
-    const todo = cards.filter((c) => !c.locked && c.dirty && hasQuoteInput(c.vatAuto ? { ...c.form, vat: "" } : c.form));
+    const todo = cards.filter((c) => !c.locked && ((c.dirty && hasQuoteInput(c.form)) || vatChanged(c)));
     let failed = 0;
     const nowQuoted = new Set(cards.filter((c) => c.quoted).map((c) => c.line.id));
     for (const card of todo) {
@@ -161,8 +170,14 @@ export function RfqBatchPortalPage({ token }) {
     </Message>
   );
 
+  if (!vat) return <Shell branchId={branchId}><VatGate onChoose={chooseVat} /></Shell>;
+
+  const toUpdate = cards.filter(vatChanged).length;
+
   return (
     <Shell branchId={branchId}>
+      <VatBar value={vat} onChange={chooseVat}
+        note={toUpdate ? `${toUpdate} saved ${toUpdate === 1 ? "quote uses" : "quotes use"} the other setting. Press "Submit all quotes" to update.` : ""} />
       <div style={{ textAlign: "center", marginBottom: 18 }}>
         <h1 style={{ fontSize: 20 }}>Request for Quotation</h1>
         <div style={{ color: "var(--text2)", fontSize: 14, marginTop: 4 }}>{supplier}</div>
@@ -198,7 +213,7 @@ export function RfqBatchPortalPage({ token }) {
             {card.locked
               ? <p style={{ fontSize: 13, color: "var(--text3)" }}>This item is closed and can no longer be changed.</p>
               : <>
-                <QuoteFields idPrefix={line.id} value={card.form} errors={card.errors} vatHint={card.vatAuto ? VAT_HINT : ""} onChange={(k, v) => change(line.id, k, v)} />
+                <QuoteFields idPrefix={line.id} value={card.form} errors={card.errors} onChange={(k, v) => change(line.id, k, v)} />
                 {card.error && <p role="alert" style={{ color: "var(--red)", fontSize: 13, marginBottom: 10 }}>{card.error}</p>}
                 <button className="btn btn-ghost" style={{ width: "100%", minHeight: 44 }} disabled={card.saving || busy} onClick={() => saveCard(card)}>
                   {card.saving ? "Saving..." : card.saved ? "Saved" : "Save this quote"}

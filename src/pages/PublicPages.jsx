@@ -2,6 +2,7 @@
 import { api, tolerantWrite, SUPABASE_URL, SUPABASE_KEY, uploadToStorage } from "../lib/api.js";
 import { PartPhoto } from "../components/PartPhoto.jsx";
 import { readVat, saveVat } from "../lib/vatMemory.js";
+import { VatGate, VatBar } from "../components/VatChoice.jsx";
 import { QuoteFields } from "../components/QuoteFields.jsx";
 import { ShopHeader } from "../components/ShopHeader.jsx";
 import { PORTAL_BG } from "../lib/portalColors.js";
@@ -41,9 +42,9 @@ export function RfqReplyPage({token,lang}) {
   const [sending,setSending]=useState(false);const [submitErr,setSubmitErr]=useState("");
   const [done,setDone]=useState(false);const [err,setErr]=useState("");
   const [photo,setPhoto]=useState("");
-  const [vatAuto,setVatAuto]=useState(false);
   const setSupplierPartNo=(partNo)=>setForm(f=>({...f,partNo}));
-  const change=(k,v)=>{if(k==="vat")setVatAuto(false);setForm(f=>({...f,[k]:v}));setErrors(e=>({...e,[k]:undefined}));setSubmitErr("");};
+  const change=(k,v)=>{setForm(f=>({...f,[k]:v}));setErrors(e=>({...e,[k]:undefined}));setSubmitErr("");};
+  const chooseVat=(vat)=>{change("vat",vat);saveVat(inq?.supplier_name,vat);};
   useEffect(()=>{
     api.get("inquiries",`rfq_token=eq.${token}&select=*`).then(async r=>{
       if(Array.isArray(r)&&r.length>0){
@@ -51,12 +52,11 @@ export function RfqReplyPage({token,lang}) {
         setInq(rec);
         if(rec.part_id) api.get("parts",`id=eq.${rec.part_id}&select=image_url`)
           .then(p=>{if(Array.isArray(p))setPhoto(p[0]?.image_url||"");}).catch(()=>{});
-        // "Prices are": keep what this supplier chose last time
-        const useVat=(vat)=>{if(!vat)return;setForm(f=>f.vat?f:{...f,vat});setVatAuto(true);};
-        if(rec.reply_vat) useVat(rec.reply_vat);
-        else api.fresh("inquiries",`supplier_id=eq.${rec.supplier_id}&reply_vat=not.is.null&select=reply_vat&order=replied_at.desc.nullslast&limit=1`)
-          .then(r2=>useVat((Array.isArray(r2)&&r2[0]?.reply_vat)||readVat(rec.supplier_name)))
-          .catch(()=>useVat(readVat(rec.supplier_name)));
+        // "Prices are": keep what this supplier chose last time. Looked up before the page opens.
+        let vat=rec.reply_vat||"";
+        if(!vat) vat=await api.fresh("inquiries",`supplier_id=eq.${rec.supplier_id}&reply_vat=not.is.null&select=reply_vat&order=replied_at.desc.nullslast&limit=1`)
+          .then(r2=>(Array.isArray(r2)&&r2[0]?.reply_vat)||"").catch(()=>"");
+        setForm(f=>({...f,vat:vat||readVat(rec.supplier_name)}));
         // 1. If inquiry already has a part no from a previous reply, use that
         if(rec.supplier_part_no){
           setSupplierPartNo(rec.supplier_part_no);
@@ -127,11 +127,13 @@ export function RfqReplyPage({token,lang}) {
       <style>{CSS}</style>
       <div className="portal-wrap">
         {loaded&&<ShopHeader branchId={inq?.branch_id}/>}
-        <div className="card" style={{padding:26}}>
+        {inq&&!done&&loaded&&!form.vat&&<VatGate onChoose={chooseVat}/>}
+        {inq&&!done&&loaded&&form.vat&&<VatBar value={form.vat} onChange={chooseVat}/>}
+        {!(inq&&!done&&loaded&&!form.vat)&&<div className="card" style={{padding:26}}>
           {!loaded&&<p style={{color:"var(--text3)",textAlign:"center",padding:30}}>Loading...</p>}
           {err&&<div style={{color:"var(--red)",textAlign:"center",padding:30}}>⚠ {err}</div>}
           {done&&<div style={{textAlign:"center",padding:30}}><div style={{fontSize:44,marginBottom:12}}>✅</div><h2 style={{fontSize:18,fontWeight:700,marginBottom:8}}>Quote Submitted!</h2><p style={{color:"var(--text3)"}}>Thank you. We will review and get back to you.</p></div>}
-          {inq&&!done&&(
+          {loaded&&inq&&!done&&(
             <>
               <MHead title="📩 Request for Quotation" onClose={()=>{}} />
               <div className="portal-cols">
@@ -158,14 +160,14 @@ export function RfqReplyPage({token,lang}) {
 
               </div>
               <div>
-              <QuoteFields idPrefix="rfq" value={form} errors={errors} onChange={change} vatHint={vatAuto?"Filled in from your last choice. Change it if this price is different.":""}/>
+              <QuoteFields idPrefix="rfq" value={form} errors={errors} onChange={change}/>
               {(submitErr||Object.values(errors).some(Boolean))&&<p role="alert" style={{color:"var(--red)",fontSize:13,marginBottom:10}}>{submitErr||"Please fix the highlighted fields."}</p>}
               <button className="btn btn-primary" style={{width:"100%",padding:13}} disabled={sending} onClick={submit}>{sending?"Submitting...":"Submit My Quotation"}</button>
               </div>
               </div>
             </>
           )}
-        </div>
+        </div>}
       </div>
     </div>
   );

@@ -125,11 +125,11 @@ export function RfqReplyPage({token,lang}) {
           {inq&&!done&&(
             <>
               <MHead title="📩 Request for Quotation" onClose={()=>{}} />
+              <PartPhoto url={photo} name={inq.part_name}/>
               <div style={{background:"var(--surface2)",borderRadius:10,padding:14,marginBottom:18,border:"1px solid var(--border)"}}>
                 <FG cols="1fr 1fr"><div><FL label="Part"/><div style={{fontWeight:600}}>{inq.part_name}</div></div><div><FL label="SKU"/><div style={{fontFamily:"DM Mono,monospace",fontSize:12}}>{inq.part_sku||"—"}</div></div><div><FL label="Qty Requested"/><div style={{fontWeight:700,color:"var(--accent)",fontSize:16}}>{inq.qty_requested}</div></div><div><FL label="Inquiry ID"/><div style={{fontSize:12,color:"var(--text3)"}}>{inq.id}</div></div></FG>
                 {inq.message&&<div style={{borderTop:"1px solid var(--border)",paddingTop:10,fontSize:13,color:"var(--text2)",whiteSpace:"pre-line",lineHeight:1.7}}>{inq.message}</div>}
               </div>
-              <PartPhoto url={photo} name={inq.part_name}/>
               {/* Part details from inquiry */}
               <div style={{background:"var(--surface2)",borderRadius:10,padding:13,marginBottom:16,border:"1px solid var(--border)"}}>
                 <div style={{fontSize:11,color:"var(--text3)",fontWeight:700,textTransform:"uppercase",letterSpacing:".06em",marginBottom:9}}>Part Details</div>

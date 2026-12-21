@@ -3616,7 +3616,19 @@ function PasteQuoteTextModal({parts=[], onApply, onClose}) {
 // WORK GROUPS — group job items by piece of work (e.g. "Service", "Timing", "Cooling")
 // so each can be checked off and subtotalled. Stored per item in work_group / group_done.
 // ═══════════════════════════════════════════════════════════════
-function WorkGroupsModal({items, onApply, onClose}) {
+// Starting list of work types; each workshop can edit its own (stored in workshop_profiles.work_group_presets).
+const DEFAULT_WORK_GROUPS = ["Service","Brakes","Engine","Timing","Cooling","Air-con","Suspension","Steering","Gearbox & clutch","Electrical","Exhaust","Body & paint","Tyres & wheels"];
+
+function WorkGroupsModal({items, presets, onSavePresets, onApply, onClose}) {
+  const list = Array.isArray(presets) && presets.length ? presets : DEFAULT_WORK_GROUPS;
+  const [editList, setEditList] = useState(false);
+  const [newPreset, setNewPreset] = useState("");
+  const savePresets = async (next) => { try { await onSavePresets?.(next); } catch { /* the profile save shows its own error */ } };
+  const addPreset = () => {
+    const nm = newPreset.trim();
+    if (!nm || list.some(p=>p.toLowerCase()===nm.toLowerCase())) { setNewPreset(""); return; }
+    setNewPreset(""); savePresets([...list, nm]);
+  };
   const names = [...new Set(items.map(i=>(i.work_group||"").trim()).filter(Boolean))];
   const [target, setTarget] = useState(names[0]||"__new__");
   const [name, setName]     = useState(names[0]||"");
@@ -3628,6 +3640,12 @@ function WorkGroupsModal({items, onApply, onClose}) {
     setTarget(v); setErr("");
     if (v==="__new__") { setName(""); setPicked(new Set()); }
     else { setName(v); setPicked(new Set(items.filter(i=>(i.work_group||"").trim()===v).map(i=>i.id))); }
+  };
+  // A preset opens that group if the job already has it, otherwise starts a new group with that name.
+  const applyPreset = (p) => {
+    const existing = names.find(n=>n.toLowerCase()===p.toLowerCase());
+    if (existing) pickTarget(existing);
+    else { setTarget("__new__"); setName(p); setErr(""); }
   };
   const toggle = id => setPicked(p=>{ const n=new Set(p); n.has(id)?n.delete(id):n.add(id); return n; });
 
@@ -3672,6 +3690,36 @@ function WorkGroupsModal({items, onApply, onClose}) {
           <div style={{fontSize:10,fontWeight:700,color:"var(--text3)",textTransform:"uppercase",marginBottom:4}}>{target==="__new__"?"New group name":"Name (edit to rename)"}</div>
           <input className="inp" value={name} onChange={e=>setName(e.target.value)} placeholder="e.g. Timing chain"/>
         </div>
+      </div>
+      <div style={{marginBottom:12}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:6}}>
+          <div style={{fontSize:10,fontWeight:700,color:"var(--text3)",textTransform:"uppercase"}}>Quick pick — work type</div>
+          {onSavePresets&&<button type="button" className="btn btn-ghost btn-sm" onClick={()=>setEditList(v=>!v)}>{editList?"Done":"✏️ Edit list"}</button>}
+        </div>
+        <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
+          {list.map(p=>{
+            const inJob = names.some(n=>n.toLowerCase()===p.toLowerCase());
+            const active = name.trim().toLowerCase()===p.toLowerCase();
+            return editList ? (
+              <span key={p} style={{display:"inline-flex",alignItems:"center",gap:6,padding:"5px 6px 5px 12px",borderRadius:99,border:"1px solid var(--border)",background:"var(--surface2)",fontSize:12,fontWeight:600}}>
+                {p}<button type="button" aria-label={"Remove "+p} onClick={()=>savePresets(list.filter(x=>x!==p))} style={{border:"none",background:"transparent",color:"var(--red)",cursor:"pointer",fontSize:14,lineHeight:1,padding:"0 4px"}}>✕</button>
+              </span>
+            ) : (
+              <button key={p} type="button" onClick={()=>applyPreset(p)}
+                style={{padding:"6px 12px",borderRadius:99,fontSize:12,fontWeight:700,cursor:"pointer",border:"1px solid "+(active?"var(--accent)":"var(--border)"),background:active?"var(--accent)":"var(--surface2)",color:active?"#fff":"var(--text)"}}>
+                {p}{inJob&&!active?" ●":""}
+              </button>
+            );
+          })}
+        </div>
+        {editList&&(
+          <div style={{display:"flex",gap:8,marginTop:8}}>
+            <input className="inp" value={newPreset} onChange={e=>setNewPreset(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();addPreset();}}} placeholder="Add a work type, e.g. Diagnostics"/>
+            <button type="button" className="btn btn-primary" onClick={addPreset}>Add</button>
+            {Array.isArray(presets)&&presets.length>0&&<button type="button" className="btn btn-ghost" onClick={()=>savePresets(DEFAULT_WORK_GROUPS)}>Reset</button>}
+          </div>
+        )}
+        {!editList&&names.length>0&&<div style={{fontSize:11,color:"var(--text3)",marginTop:6}}>● = already on this job</div>}
       </div>
       <div style={{fontSize:10,fontWeight:700,color:"var(--text3)",textTransform:"uppercase",marginBottom:6}}>Items in this group ({picked.size})</div>
       <div style={{border:"1px solid var(--border)",borderRadius:10,maxHeight:340,overflowY:"auto",marginBottom:10}}>
@@ -9962,6 +10010,8 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
 
       {grpModal&&(
         <WorkGroupsModal
+          presets={wsProfile?.work_group_presets}
+          onSavePresets={onSaveWsProfile?(list=>onSaveWsProfile({work_group_presets:list})):undefined}
           items={items.map(i=>grpOv[i.id]?{...i,...grpOv[i.id]}:i)}
           onApply={applyGroupChanges}
           onClose={()=>setGrpModal(false)}/>

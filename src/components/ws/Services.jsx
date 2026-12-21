@@ -3,13 +3,13 @@ import { api } from "../../lib/api.js";
 import { fmtAmt, parseComboItems } from "../../lib/helpers.js";
 import { Overlay, MHead, FL, FG, FD } from "../shared.jsx";
 
-export function WsServicesPage({wsServices=[],wsStock=[],wsId=null,onSave,onDelete,wsLocked=false}) {
+export function WsServicesPage({wsServices=[],wsStock=[],wsId=null,groupOptions=[],onSave,onDelete,wsLocked=false}) {
   const [modal,setModal]=useState(null);
   const [search,setSearch]=useState("");
 
   const filtered=wsServices.filter(s=>{
     if(!search.trim()) return true;
-    const h=`${s.name||""} ${s.description||""}`.toLowerCase();
+    const h=`${s.name||""} ${s.description||""} ${s.work_group||""}`.toLowerCase();
     return search.trim().toLowerCase().split(/\s+/).every(w=>h.includes(w));
   });
 
@@ -29,7 +29,7 @@ export function WsServicesPage({wsServices=[],wsStock=[],wsId=null,onSave,onDele
         : (
           <div style={{overflowX:"auto"}}>
             <table className="tbl" style={{width:"100%"}}>
-              <thead><tr><th>Service Name</th><th>Description</th><th style={{textAlign:"right"}}>Rate</th><th>Unit</th><th>Actions</th></tr></thead>
+              <thead><tr><th>Service Name</th><th>Description</th><th>Work type</th><th style={{textAlign:"right"}}>Rate</th><th>Unit</th><th>Actions</th></tr></thead>
               <tbody>
                 {filtered.map(s=>{
                   const combo=parseComboItems(s);
@@ -40,6 +40,7 @@ export function WsServicesPage({wsServices=[],wsStock=[],wsId=null,onSave,onDele
                       {combo.length>0&&<span title={combo.map(c=>c.name).join(", ")} style={{marginLeft:8,fontSize:10,fontWeight:700,padding:"2px 8px",borderRadius:99,background:"rgba(251,191,36,.15)",color:"#f59e0b",whiteSpace:"nowrap"}}>⚡ Combo · {combo.length}</span>}
                     </td>
                     <td style={{fontSize:12,color:"var(--text3)",maxWidth:200,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{combo.length>0?combo.map(c=>c.name).join(" + "):(s.description||"—")}</td>
+                    <td>{(s.work_group||"").trim()?<span style={{fontSize:11,fontWeight:700,padding:"2px 9px",borderRadius:99,background:"var(--surface2)",border:"1px solid var(--border)",whiteSpace:"nowrap"}}>🗂 {s.work_group}</span>:<span style={{color:"var(--text3)"}}>—</span>}</td>
                     <td style={{textAlign:"right",fontWeight:700,color:"var(--accent)",fontFamily:"Rajdhani,sans-serif"}}>{fmtAmt(s.default_price||s.price||s.rate||0)}</td>
                     <td style={{fontSize:12,color:"var(--text3)"}}>{s.unit||"job"}</td>
                     <td>
@@ -59,7 +60,7 @@ export function WsServicesPage({wsServices=[],wsStock=[],wsId=null,onSave,onDele
       }
 
       {(modal?.mode==="add"||modal?.mode==="edit")&&(
-        <WsServiceModal item={modal.item} wsStock={wsStock} wsId={wsId}
+        <WsServiceModal item={modal.item} wsStock={wsStock} wsId={wsId} groupOptions={groupOptions}
           onSave={async(d)=>{ await onSave(d); setModal(null); }}
           onClose={()=>setModal(null)}/>
       )}
@@ -67,11 +68,12 @@ export function WsServicesPage({wsServices=[],wsStock=[],wsId=null,onSave,onDele
   );
 }
 
-export function WsServiceModal({item,wsStock=[],wsId=null,onSave,onClose}) {
+export function WsServiceModal({item,wsStock=[],wsId=null,groupOptions=[],onSave,onClose}) {
   const [name,setName]=useState(item?.name||"");
   const [desc,setDesc]=useState(item?.description||"");
   const [rate,setRate]=useState(item?.default_price||item?.price||item?.rate||"");
   const [unit,setUnit]=useState(item?.unit||"job");
+  const [group,setGroup]=useState(item?.work_group||"");
   const [saving,setSaving]=useState(false);
   // Combo builder — parts bundled with this service
   const [comboItems,setComboItems]=useState(()=>parseComboItems(item));
@@ -122,6 +124,8 @@ export function WsServiceModal({item,wsStock=[],wsId=null,onSave,onClose}) {
         description:desc.trim()||null,
         default_price:+rate||0,
         unit:unit.trim()||"job",
+        // only sent when used, so shops that have not added the column are not affected
+        ...(group.trim()||item?.work_group?{work_group:group.trim()||null}:{}),
         combo_items:comboItems.length?JSON.stringify(comboItems):null,
       });
     }catch(e){alert("Save failed: "+e.message);}
@@ -133,6 +137,12 @@ export function WsServiceModal({item,wsStock=[],wsId=null,onSave,onClose}) {
       <MHead title={isEdit?"✏️ Edit Service":"+ New Service Preset"} onClose={onClose}/>
       <FD><FL label="Service Name *"/><input className="inp" value={name} onChange={e=>setName(e.target.value)} placeholder="e.g. Oil Change, Brake Pad Replacement"/></FD>
       <FD><FL label="Description"/><textarea className="inp" rows={2} value={desc} onChange={e=>setDesc(e.target.value)} placeholder="Optional details..."/></FD>
+      <FD>
+        <FL label="Work type (group)"/>
+        <input className="inp" list="ws-svc-groups" value={group} onChange={e=>setGroup(e.target.value)} placeholder="e.g. Brakes — pick one or type your own"/>
+        <datalist id="ws-svc-groups">{groupOptions.map(g=><option key={g} value={g}/>)}</datalist>
+        <div style={{fontSize:11,color:"var(--text3)",marginTop:4}}>When this service is added to a job, its lines go straight into this work group.</div>
+      </FD>
       <FG>
         <FD><FL label="Default Rate (labour)"/><input className="inp" type="number" value={rate} onChange={e=>setRate(e.target.value)} placeholder="0.00"/></FD>
         <FD><FL label="Unit"/><input className="inp" value={unit} onChange={e=>setUnit(e.target.value)} placeholder="job / hr / set"/></FD>

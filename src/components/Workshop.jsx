@@ -30,6 +30,7 @@ import { WorkshopFeedbackButton } from "./ws/Feedback.jsx";
 import { HelpIcon } from "./HelpIcon.jsx";
 import { WsServiceRemindersPage, JobReminderCard } from "./ws/ServiceReminders.jsx";
 import { JobTimeProfitCard, WsPerformanceReport } from "./ws/TimeProfit.jsx";
+import { WorkTypeReport } from "./ws/WorkTypeReport.jsx";
 
 
 // ═══════════════════════════════════════════════════════════════
@@ -114,6 +115,7 @@ export function WorkshopPage({jobs,jobsLoading=false,jobItems,invoices,quotes=[]
   const [activeJob,      setActiveJob]      = useState(null);
   const [editJob,        setEditJob]        = useState(null);
   const [filterSt,       setFilterSt]       = useState("__all__");
+  const [filterGrp,      setFilterGrp]      = useState("__all__"); // work type
   const [search,         setSearch]         = useState("");
   // Seeded once from a "🔧 N job cards" click in Vehicle Management — a one-shot
   // navigation filter, not a persistent search. Consumed (cleared at the App level)
@@ -352,8 +354,15 @@ export function WorkshopPage({jobs,jobsLoading=false,jobItems,invoices,quotes=[]
   const wsCities      = [...new Set(wsProfiles.map(p=>p.city).filter(Boolean))].sort();
   const wsCountries   = [...new Set(wsProfiles.map(p=>p.country).filter(Boolean))].sort();
 
+  // Work types in use, and which jobs have each (from the work_group on job items)
+  const jobsByGroup = {};
+  jobItems.forEach(i=>{ const g=(i.work_group||"").trim(); if(g) (jobsByGroup[g]||(jobsByGroup[g]=new Set())).add(i.job_id); });
+  const groupNames = Object.keys(jobsByGroup).sort((a,b)=>a.localeCompare(b));
+  const groupOptions = Array.isArray(wsProfile?.work_group_presets)&&wsProfile.work_group_presets.length ? wsProfile.work_group_presets : DEFAULT_WORK_GROUPS;
+
   const filtered = jobs.filter(j=>{
     if(jobIdFilterSet&&!jobIdFilterSet.has(j.id)) return false;
+    if(filterGrp!=="__all__"&&!jobsByGroup[filterGrp]?.has(j.id)) return false;
     if(filterSt!=="__all__"&&j.status!==filterSt) return false;
     if(filterWs!=="__all__"&&j.workshop_id!==filterWs) return false;
     if(filterCity!=="__all__"){const p=wsProfileMap2[j.workshop_id];if(!p||p.city!==filterCity) return false;}
@@ -371,7 +380,7 @@ export function WorkshopPage({jobs,jobsLoading=false,jobItems,invoices,quotes=[]
     return 0;
   });
 
-  useEffect(()=>{ setJobPage(0); },[filterSt,search,sortBy,filterWs,filterCity,filterCountry,jobIdFilterSet]);
+  useEffect(()=>{ setJobPage(0); },[filterSt,filterGrp,search,sortBy,filterWs,filterCity,filterCountry,jobIdFilterSet]);
 
   const jobInvoice = (jobId) => invoices.find(i=>i.job_id===jobId);
   const jobQuote   = (jobId) => quotes.find(q=>q.job_id===jobId);
@@ -928,6 +937,12 @@ Thank you!`):null;
             <input className="inp" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search job, customer, plate..."/>
             {search&&<button onClick={()=>setSearch("")} style={{position:"absolute",right:10,top:"50%",transform:"translateY(-50%)",background:"none",border:"none",cursor:"pointer",color:"var(--text3)",fontSize:16}}>✕</button>}
           </div>
+          {groupNames.length>0&&(
+            <select className="inp" value={filterGrp} onChange={e=>setFilterGrp(e.target.value)} style={{flex:"0 0 auto",width:"auto",minWidth:150,borderColor:filterGrp!=="__all__"?"var(--accent)":undefined}}>
+              <option value="__all__">🗂 All work types</option>
+              {groupNames.map(g=><option key={g} value={g}>{g} ({jobsByGroup[g].size})</option>)}
+            </select>
+          )}
           <select className="inp" value={sortBy} onChange={e=>setSortBy(e.target.value)} style={{flex:"0 0 auto",width:"auto",minWidth:160}}>
             <option value="date_desc">↓ Newest first</option>
             <option value="date_asc">↑ Oldest first</option>
@@ -2470,7 +2485,7 @@ ${inv?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>${C} ${(+inv
 
       {/* ══════════════ WS SERVICES TAB ══════════════ */}
       {wsTab==="wsservices"&&(
-        <WsServicesPage wsServices={wsServices} wsStock={wsStock} wsId={wsId} settings={settings}
+        <WsServicesPage wsServices={wsServices} wsStock={wsStock} wsId={wsId} settings={settings} groupOptions={groupOptions}
           onSave={onSaveWsService} onDelete={onDeleteWsService} wsLocked={wsLocked}/>
       )}
 
@@ -2835,6 +2850,7 @@ ${inv?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>${C} ${(+inv
               </div>
             );
           })()}
+          <WorkTypeReport jobs={jobs} jobItems={jobItems} invoices={invoices}/>
           <WsPerformanceReport wsId={wsId} jobs={jobs} jobItems={jobItems}/>
         </>);
       })()}
@@ -10104,6 +10120,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
           round10={round10}
           onSaveService={onSaveWsService}
           onDeleteService={onDeleteWsService}
+          groupOptions={Array.isArray(wsProfile?.work_group_presets)&&wsProfile.work_group_presets.length?wsProfile.work_group_presets:DEFAULT_WORK_GROUPS}
           onAdd={async(comboItemList)=>{ for(const it of comboItemList) await onSaveItem({...it,job_id:job.id}); setAddingItem(null); }}
           onClose={()=>setAddingItem(null)}/>
       )}
@@ -12339,7 +12356,7 @@ function JobPhotoSlot({label, value, onChange, reg}) {
 // ═══════════════ ADD COMBO MODAL ═══════════════
 // Pick a service combo (e.g. Oil Service) → adds the labour line + all bundled
 // parts to the job in one click. Part prices resolve live from workshop stock.
-function WorkshopComboModal({wsServices=[], wsStock=[], wsId=null, defaultMarkupPct=0, round10=false, onSaveService, onDeleteService, onAdd, onClose}) {
+function WorkshopComboModal({wsServices=[], wsStock=[], wsId=null, defaultMarkupPct=0, round10=false, groupOptions=[], onSaveService, onDeleteService, onAdd, onClose}) {
   const combos=wsServices.filter(s=>parseComboItems(s).length>0);
   const [selected,setSelected]=useState(null);   // the chosen service
   const [lines,setLines]=useState([]);           // preview lines
@@ -12374,10 +12391,10 @@ function WorkshopComboModal({wsServices=[], wsStock=[], wsId=null, defaultMarkup
       return {key:`p${i}`, checked:true, type:"part", description:c.name,
         part_sku:c.sku||st?.sku||"", ws_stock_id:st?.id||null,
         qty:+c.qty||1, unit_price:price, cost_price:cost, markup_pct:markup,
-        stockQty:st?(+st.qty||0):null};
+        stockQty:st?(+st.qty||0):null, work_group:(svc.work_group||"").trim()};
     });
     const labourLine={key:"labour", checked:rate>0, type:"labour", description:svc.name,
-      part_sku:"", ws_stock_id:null, qty:1, unit_price:rate, cost_price:0, markup_pct:0, stockQty:null};
+      part_sku:"", ws_stock_id:null, qty:1, unit_price:rate, cost_price:0, markup_pct:0, stockQty:null, work_group:(svc.work_group||"").trim()};
     setLines([labourLine,...partLines]);
     setSelected(svc);
   };
@@ -12405,6 +12422,7 @@ function WorkshopComboModal({wsServices=[], wsStock=[], wsId=null, defaultMarkup
         cost_price:l.type==="part"?+l.cost_price||0:0,
         markup_pct:l.type==="part"?+l.markup_pct||0:0,
         total:+((+l.qty||1)*(+l.unit_price||0)).toFixed(2),
+        ...(l.work_group?{work_group:l.work_group}:{}),
       })));
     }catch(e){ alert("Add failed: "+e.message); setSaving(false); }
   };
@@ -12535,6 +12553,7 @@ function WorkshopComboModal({wsServices=[], wsStock=[], wsId=null, defaultMarkup
           item={editor.item}
           wsStock={stockList}
           wsId={wsId}
+          groupOptions={groupOptions}
           onSave={async(d)=>{
             if(!editor.item&&!parseComboItems(d).length){alert("Add at least one combo item (part) so this service works as a combo");return;}
             await onSaveService(d);
@@ -12874,6 +12893,8 @@ function WorkshopItemModal({type, wsStock=[], wsServices=[], existingItems=[], d
         cost_price:type==="part"?+costPrice:0,
         markup_pct:type==="part"?+markupPct:0,
         total:(+qty)*(+price),
+        // a service that belongs to a work type puts its line straight into that group
+        ...(type==="labour"&&(selItem?.work_group||"").trim()?{work_group:selItem.work_group.trim()}:{}),
       });
       // Some parts always go on in twos/pairs etc. — quietly remember whatever qty was
       // actually used so the next quote for this same part starts prefilled with it,

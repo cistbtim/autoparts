@@ -10135,6 +10135,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
           wsStock={wsStock}
           wsServices={wsServices}
           existingItems={items}
+          groupOptions={Array.isArray(wsProfile?.work_group_presets)&&wsProfile.work_group_presets.length?wsProfile.work_group_presets:DEFAULT_WORK_GROUPS}
           defaultMarkupPct={wsProfile?.default_markup_pct||0}
           round10={round10}
           onSave={async(item)=>{ await onSaveItem({...item,job_id:job.id}); }}
@@ -12570,7 +12571,7 @@ function WorkshopComboModal({wsServices=[], wsStock=[], wsId=null, defaultMarkup
   );
 }
 
-function WorkshopItemModal({type, wsStock=[], wsServices=[], existingItems=[], defaultMarkupPct=0, round10=false, onSave, onClose, onGoToStock, onRefresh, wsId=null, parts=[], partFitments=[], vehicles=[], vehicleMake="", vehicleModel="", vehicleLabel="", savedCyl=0, engineCyl=0, onRememberCyl, savedOil=0, engineOil=0, vehicleVin="", vehicleYear="", vehicleEngine="", onRememberOil,linkedBranchId=null, linkedBranchName="", mainBranchId=null, t}) {
+function WorkshopItemModal({type, wsStock=[], wsServices=[], existingItems=[], groupOptions=[], defaultMarkupPct=0, round10=false, onSave, onClose, onGoToStock, onRefresh, wsId=null, parts=[], partFitments=[], vehicles=[], vehicleMake="", vehicleModel="", vehicleLabel="", savedCyl=0, engineCyl=0, onRememberCyl, savedOil=0, engineOil=0, vehicleVin="", vehicleYear="", vehicleEngine="", onRememberOil,linkedBranchId=null, linkedBranchName="", mainBranchId=null, t}) {
   const [desc,        setDesc]        = useState("");
   const [qty,         setQty]         = useState(1);
   const [price,       setPrice]       = useState("");
@@ -12586,6 +12587,10 @@ function WorkshopItemModal({type, wsStock=[], wsServices=[], existingItems=[], d
   const [justAdded,   setJustAdded]   = useState(false);
   const [addedIds,    setAddedIds]    = useState(new Set());
   const [localExtras, setLocalExtras] = useState([]); // items created this session
+  // Work group this line goes into. Kept between adds, so several parts for one job of work go in one go.
+  const [grp,         setGrp]         = useState("");
+  const jobGroups = [...new Set(existingItems.map(i=>(i.work_group||"").trim()).filter(Boolean))];
+  const grpChoices = [...jobGroups, ...groupOptions.filter(g=>!jobGroups.some(j=>j.toLowerCase()===g.toLowerCase()))];
   // Create-new / edit sub-form
   const [creating,    setCreating]    = useState(false);
   const [editingItem, setEditingItem] = useState(null); // stock/service record being edited
@@ -12765,6 +12770,7 @@ function WorkshopItemModal({type, wsStock=[], wsServices=[], existingItems=[], d
   const selectItem=(p)=>{
     setSelItem(p);
     setSelSource("stock");
+    if((p.work_group||"").trim()) setGrp(p.work_group.trim()); // this part / service already knows its group
     setDesc(p.name);
     const cost=+(p.unit_cost||0);
     const listPrice=+(p.unit_price||p.default_price||p.price||p.rate||0);
@@ -12896,9 +12902,13 @@ function WorkshopItemModal({type, wsStock=[], wsServices=[], existingItems=[], d
         cost_price:type==="part"?+costPrice:0,
         markup_pct:type==="part"?+markupPct:0,
         total:(+qty)*(+price),
-        // a service that belongs to a work type puts its line straight into that group
-        ...(type==="labour"&&(selItem?.work_group||"").trim()?{work_group:selItem.work_group.trim()}:{}),
+        ...(grp.trim()?{work_group:grp.trim()}:{}),
       });
+      // Remember the group on the stock part / service, so next time it is already chosen
+      if(grp.trim()&&selSource==="stock"&&selItem?.id&&(selItem.work_group||"").trim()!==grp.trim()){
+        api.patch(type==="part"?"workshop_stock":"workshop_services","id",selItem.id,{work_group:grp.trim()}).catch(()=>{});
+        setLocalEdits(prev=>({...prev,[selItem.id]:{...(prev[selItem.id]||{}),work_group:grp.trim()}}));
+      }
       // Some parts always go on in twos/pairs etc. — quietly remember whatever qty was
       // actually used so the next quote for this same part starts prefilled with it,
       // instead of everyone having to retype it every single time. Skip per-cylinder
@@ -13254,6 +13264,25 @@ function WorkshopItemModal({type, wsStock=[], wsServices=[], existingItems=[], d
         <div><FL label={`Unit ${type==="part"?"Price":"Rate"}`}/><input className="inp" type="number" value={price} onChange={e=>setPrice(e.target.value)} placeholder="0.00"/></div>
         <div><FL label="Total"/><input className="inp" value={fmtAmt(total)} readOnly style={{color:"var(--accent)",fontWeight:700,fontFamily:"Rajdhani,sans-serif"}}/></div>
       </FG>
+
+      {grpChoices.length>0&&(
+        <div style={{marginTop:12}}>
+          <FL label={"Work group"+(grp?"":" (optional)")}/>
+          <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
+            {grpChoices.map(g=>{
+              const on=grp.trim().toLowerCase()===g.toLowerCase();
+              const used=jobGroups.includes(g);
+              return (
+                <button key={g} type="button" onClick={()=>setGrp(on?"":g)}
+                  style={{padding:"5px 11px",borderRadius:99,fontSize:12,fontWeight:700,cursor:"pointer",border:"1px solid "+(on?"var(--accent)":"var(--border)"),background:on?"var(--accent)":"var(--surface2)",color:on?"#fff":"var(--text)"}}>
+                  {g}{used&&!on?" ●":""}
+                </button>
+              );
+            })}
+          </div>
+          {selItem&&(selItem.work_group||"").trim()&&grp===selItem.work_group.trim()&&<div style={{fontSize:11,color:"var(--text3)",marginTop:4}}>Set from this {type==="part"?"part":"service"}'s saved work group.</div>}
+        </div>
+      )}
 
       <div style={{display:"flex",gap:10,marginTop:18}}>
         {justAdded&&<div style={{flex:"0 0 100%",textAlign:"center",fontSize:13,color:"var(--green)",fontWeight:600,padding:"4px 0"}}>✅ Added! You can add another.</div>}

@@ -3697,10 +3697,13 @@ function WorkGroupsModal({items, presets, onSavePresets, onApply, onClose}) {
       <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:10}}>
         <div>
           <div style={{fontSize:10,fontWeight:700,color:"var(--text3)",textTransform:"uppercase",marginBottom:4}}>Group</div>
-          <select className="inp" value={target} onChange={e=>pickTarget(e.target.value)}>
-            {names.map(n=><option key={n} value={n}>{n}</option>)}
-            <option value="__new__">➕ New group…</option>
-          </select>
+          <div style={{display:"flex",gap:6}}>
+            <select className="inp" value={target} onChange={e=>pickTarget(e.target.value)} style={{flex:1,minWidth:0}}>
+              {target==="__new__"&&<option value="__new__" disabled>{names.length?"— choose a group —":"No groups yet"}</option>}
+              {names.map(n=><option key={n} value={n}>{n}</option>)}
+            </select>
+            <button type="button" className={target==="__new__"?"btn btn-primary":"btn btn-ghost"} style={{flexShrink:0,whiteSpace:"nowrap"}} onClick={()=>pickTarget("__new__")}>➕ New</button>
+          </div>
         </div>
         <div>
           <div style={{fontSize:10,fontWeight:700,color:"var(--text3)",textTransform:"uppercase",marginBottom:4}}>{target==="__new__"?"New group name":"Name (edit to rename)"}</div>

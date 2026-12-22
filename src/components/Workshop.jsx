@@ -620,7 +620,7 @@ export function WorkshopPage({jobs,jobsLoading=false,jobItems,invoices,quotes=[]
         const unpaid=invoices.map(i=>({...i,bal:(+i.total||0)-(+i.paid_amount||0)})).filter(i=>i.bal>0.005).sort((a,b)=>b.bal-a.bal);
         return (
           <Overlay onClose={()=>setOutstandingOpen(false)}>
-            <MHead title="⚠️ Outstanding Invoices" sub={`${unpaid.length} invoice${unpaid.length===1?"":"s"} · ${fmt(totalOutstanding)} owing`} onClose={()=>setOutstandingOpen(false)}/>
+            <MHead title="⚠️ Outstanding Invoices" sub={`${unpaid.length} invoice${unpaid.length===1?"":"s"} · ${fmt(totalOutstanding)} owing · click a row to open the job`} onClose={()=>setOutstandingOpen(false)}/>
             {unpaid.length===0?(
               <div style={{padding:24,textAlign:"center",color:"var(--text3)"}}>No outstanding invoices 🎉</div>
             ):(
@@ -628,8 +628,11 @@ export function WorkshopPage({jobs,jobsLoading=false,jobItems,invoices,quotes=[]
                 <table className="tbl" style={{width:"100%"}}>
                   <thead><tr><th>Invoice ID</th><th>Customer</th><th>Date</th><th style={{textAlign:"right"}}>Total</th><th style={{textAlign:"right"}}>Paid</th><th style={{textAlign:"right"}}>Balance</th></tr></thead>
                   <tbody>
-                    {unpaid.map(inv=>(
-                      <tr key={inv.id}>
+                    {unpaid.map(inv=>{
+                      const j=jobs.find(jb=>jb.id===inv.job_id);
+                      return (
+                      <tr key={inv.id} title={j?"Open job card":"Job card not found"} style={{cursor:j?"pointer":"default"}}
+                        onClick={()=>{ if(!j) return; setOutstandingOpen(false); setActiveJob(j); setView("job"); }}>
                         <td><code style={{fontFamily:"DM Mono,monospace",fontSize:11}}>{inv.id}</code></td>
                         <td>{inv.invoice_customer||"—"}</td>
                         <td style={{fontSize:12}}>{inv.invoice_date}</td>
@@ -637,7 +640,8 @@ export function WorkshopPage({jobs,jobsLoading=false,jobItems,invoices,quotes=[]
                         <td style={{textAlign:"right",color:"var(--green)",fontFamily:"Rajdhani,sans-serif"}}>{+inv.paid_amount>0?fmt(inv.paid_amount):"—"}</td>
                         <td style={{textAlign:"right",fontWeight:700,color:"var(--red)",fontFamily:"Rajdhani,sans-serif"}}>{fmt(inv.bal)}</td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

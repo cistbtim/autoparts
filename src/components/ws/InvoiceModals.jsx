@@ -332,7 +332,8 @@ export function WsPaymentModal({invoice,settings,onSave,onClose}) {
   const balance=(+invoice.total||0)-(+invoice.paid_amount||0);
   const [amount,setAmount]=useState(balance.toFixed(2));
   const [method,setMethod]=useState("Cash");
-  const [date,setDate]=useState(new Date().toISOString().slice(0,10));
+  const today=new Date().toISOString().slice(0,10);
+  const [date,setDate]=useState(today);
   const [ref,setRef]=useState("");
   const [saving,setSaving]=useState(false);
   const C=curSym(settings.currency||getSettings().currency);
@@ -341,6 +342,8 @@ export function WsPaymentModal({invoice,settings,onSave,onClose}) {
     const paid=parseFloat(amount)||0;
     if(paid<=0){alert("Enter a valid amount");return;}
     if(invoice.invoice_date&&date&&date<invoice.invoice_date){alert(`Payment date can't be before the invoice date (${invoice.invoice_date}).`);return;}
+    const gapDays=invoice.invoice_date&&date?Math.round((new Date(date)-new Date(invoice.invoice_date))/86400000):0;
+    if(gapDays>7&&!window.confirm(`The invoice is dated ${invoice.invoice_date} but the payment date is ${date} (${gapDays} days later).\n\nIs this payment date correct?\n\nPress Cancel to change it (e.g. to the invoice date).`)) return;
     const newPaid=Math.min((+invoice.paid_amount||0)+paid,+invoice.total||0);
     const newStatus=newPaid>=(+invoice.total||0)?"paid":newPaid>0?"partial":"unpaid";
     setSaving(true);
@@ -375,6 +378,15 @@ export function WsPaymentModal({invoice,settings,onSave,onClose}) {
           <strong style={{fontFamily:"Rajdhani,sans-serif",color:"var(--accent)",fontSize:16}}>{C} {balance.toFixed(2)}</strong>
         </div>
       </div>
+      {invoice.invoice_date&&invoice.invoice_date<today&&(
+        <div style={{padding:"10px 12px",marginBottom:14,borderRadius:8,background:"rgba(251,191,36,.12)",border:"1px solid rgba(251,191,36,.4)",fontSize:13}}>
+          <div style={{marginBottom:8}}>⚠️ This invoice is dated <strong>{invoice.invoice_date}</strong>. Was the payment received on that date, or today?</div>
+          <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+            <button type="button" className={`btn btn-sm ${date===invoice.invoice_date?"btn-primary":"btn-ghost"}`} onClick={()=>setDate(invoice.invoice_date)}>Same as invoice date ({invoice.invoice_date})</button>
+            <button type="button" className={`btn btn-sm ${date===today?"btn-primary":"btn-ghost"}`} onClick={()=>setDate(today)}>Today ({today})</button>
+          </div>
+        </div>
+      )}
       <FG>
         <div>
           <FL label={`Amount Received (${C})`}/>

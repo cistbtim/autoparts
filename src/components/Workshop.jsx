@@ -124,10 +124,18 @@ export function WorkshopPage({jobs,jobsLoading=false,jobItems,invoices,quotes=[]
   useEffect(()=>{ if(initialJobFilter) onConsumeInitialJobFilter?.(); },[]); // eslint-disable-line react-hooks/exhaustive-deps
   const jobIdFilterSet = useMemo(()=> jobIdFilter ? new Set(jobIdFilter.jobIds) : null, [jobIdFilter]);
   const [bookIn,         setBookIn]         = useState(false);
+  const [outstandingOpen, setOutstandingOpen] = useState(false); // Report → Outstanding card drill-down
   // Fires from the "Book In Car" button relocated into the header strip (App.jsx velg-mainstrip)
   // on desktop widths — a counter (not a bool) so a repeat click while already open still registers.
   useEffect(()=>{ if(headerBookInTrigger) setBookIn(true); },[headerBookInTrigger]);
-  const [wsTab,          setWsTab]          = useState(initialTab||"jobs");
+  // Land on the WS Report right after login (once per browser session, owners/managers only);
+  // later remounts (e.g. back from a job card) go to the normal Jobs board.
+  const [wsTab,          setWsTab]          = useState(()=>{
+    if(initialTab) return initialTab;
+    if(wsRole==="mechanic") return "jobs";
+    try{ if(sessionStorage.getItem("ws_report_landed")) return "jobs"; sessionStorage.setItem("ws_report_landed","1"); }catch{ return "jobs"; }
+    return "report";
+  });
   const [spareShopFilter, setSpareShopFilter] = useState({make:"", model:"", code:"", vin:"", engineNo:"", reg:"", jobId:"", jobLabel:"", jobCustomer:"", nonce:0});
   const [stmtCust,       setStmtCust]       = useState("");
   const [qInvModal,      setQInvModal]      = useState(null);
@@ -608,6 +616,35 @@ export function WorkshopPage({jobs,jobsLoading=false,jobItems,invoices,quotes=[]
 
   return (
     <div className="fu">
+      {outstandingOpen&&(()=>{
+        const unpaid=invoices.map(i=>({...i,bal:(+i.total||0)-(+i.paid_amount||0)})).filter(i=>i.bal>0.005).sort((a,b)=>b.bal-a.bal);
+        return (
+          <Overlay onClose={()=>setOutstandingOpen(false)}>
+            <MHead title="⚠️ Outstanding Invoices" sub={`${unpaid.length} invoice${unpaid.length===1?"":"s"} · ${fmt(totalOutstanding)} owing`} onClose={()=>setOutstandingOpen(false)}/>
+            {unpaid.length===0?(
+              <div style={{padding:24,textAlign:"center",color:"var(--text3)"}}>No outstanding invoices 🎉</div>
+            ):(
+              <div style={{overflow:"auto",maxHeight:"60vh"}}>
+                <table className="tbl" style={{width:"100%"}}>
+                  <thead><tr><th>Invoice ID</th><th>Customer</th><th>Date</th><th style={{textAlign:"right"}}>Total</th><th style={{textAlign:"right"}}>Paid</th><th style={{textAlign:"right"}}>Balance</th></tr></thead>
+                  <tbody>
+                    {unpaid.map(inv=>(
+                      <tr key={inv.id}>
+                        <td><code style={{fontFamily:"DM Mono,monospace",fontSize:11}}>{inv.id}</code></td>
+                        <td>{inv.invoice_customer||"—"}</td>
+                        <td style={{fontSize:12}}>{inv.invoice_date}</td>
+                        <td style={{textAlign:"right",fontFamily:"Rajdhani,sans-serif",fontWeight:700}}>{fmt(inv.total)}</td>
+                        <td style={{textAlign:"right",color:"var(--green)",fontFamily:"Rajdhani,sans-serif"}}>{+inv.paid_amount>0?fmt(inv.paid_amount):"—"}</td>
+                        <td style={{textAlign:"right",fontWeight:700,color:"var(--red)",fontFamily:"Rajdhani,sans-serif"}}>{fmt(inv.bal)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Overlay>
+        );
+      })()}
       {searchOpen&&(
         <Overlay onClose={()=>setSearchOpen(false)}>
           <MHead title="🔍 Search job card" sub="Plate, customer, car, complaint, mechanic…" onClose={()=>setSearchOpen(false)}/>
@@ -716,6 +753,10 @@ Thank you!`):null;
           )}
         </div>
         <div className="ws-head-side" style={{display:"flex",flexDirection:"column",alignItems:"flex-end",gap:8}}>
+          {wsRole!=="mechanic"&&(
+            <button className="btn btn-ghost" onClick={()=>setWsTab("report")}
+              style={{fontWeight:700,fontSize:13,border:"1px solid rgba(255,122,46,.45)",color:wsTab==="report"?"#fff":"var(--accent)",background:wsTab==="report"?"var(--accent)":undefined}}>📊 WS Report</button>
+          )}
           {wsDaysLeft!==null&&!wsExpiresAt&&!wsLocked&&(()=>{
             const col=wsDaysLeft<=3?"#ef4444":wsDaysLeft<=7?"#ff7a2e":"#22c55e";
             const label=wsDaysLeft<=0?"⚠️ Today":`✅ ${wsDaysLeft}d left`;
@@ -2769,7 +2810,7 @@ ${inv?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>${C} ${(+inv
               ["Outstanding",fmt(totalOutstanding),"var(--red)","⚠️"],
               ["Renewals Submitted",wsLicenceRenewals.length,"#22d3ee","🪪"],
             ].map(([l,v,c,ic])=>(
-              <div key={l} className="card" style={{padding:"12px 14px"}}>
+              <div key={l} className="card" onClick={l==="Outstanding"?()=>setOutstandingOpen(true):undefined} title={l==="Outstanding"?"Click to see unpaid invoices":undefined} style={{padding:"12px 14px",cursor:l==="Outstanding"?"pointer":undefined}}>
                 <div style={{fontSize:18,marginBottom:4}}>{ic}</div>
                 <div style={{fontSize:11,color:"var(--text3)",marginBottom:2}}>{l}</div>
                 <div style={{fontWeight:700,fontSize:15,fontFamily:"Rajdhani,sans-serif",color:c}}>{v}</div>

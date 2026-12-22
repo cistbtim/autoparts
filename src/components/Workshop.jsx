@@ -10598,6 +10598,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
       {editingInv&&invoice&&(
         <WsInvoiceEditModal
           invoice={invoice}
+          quoteDate={quote?.quote_date||""}
           onSave={async(data)=>{ await onUpdateInvoice(invoice.id,data); setEditingInv(false); }}
           onClose={()=>setEditingInv(false)}/>
       )}

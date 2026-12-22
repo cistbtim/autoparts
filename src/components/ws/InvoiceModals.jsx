@@ -230,7 +230,7 @@ export function WsQuoteModal({job,items,existing,settings,vehicles=[],parts=[],w
   );
 }
 
-export function WsInvoiceEditModal({invoice,onSave,onClose}) {
+export function WsInvoiceEditModal({invoice,quoteDate,onSave,onClose}) {
   const [f,setF]=useState({
     invoice_customer:invoice.invoice_customer||"",
     inv_phone:invoice.inv_phone||"",
@@ -250,7 +250,7 @@ export function WsInvoiceEditModal({invoice,onSave,onClose}) {
       </FG>
       <FD><FL label="Email"/><input className="inp" value={f.inv_email} onChange={e=>s("inv_email",e.target.value)}/></FD>
       <FG>
-        <div><FL label="Invoice Date"/><input className="inp" type="date" value={f.invoice_date} onChange={e=>s("invoice_date",e.target.value)}/></div>
+        <div><FL label="Invoice Date"/><input className="inp" type="date" min={quoteDate||undefined} max={invoice.payment_date||undefined} value={f.invoice_date} onChange={e=>s("invoice_date",e.target.value)}/>{(quoteDate||invoice.payment_date)&&<div style={{fontSize:11,color:"var(--text3)",marginTop:3}}>{quoteDate?`Quote ${quoteDate}`:""}{quoteDate&&invoice.payment_date?" → ":""}{invoice.payment_date?`Payment ${invoice.payment_date}`:""}</div>}</div>
         <div><FL label="Due Date"/><input className="inp" type="date" value={f.due_date} onChange={e=>s("due_date",e.target.value)}/></div>
       </FG>
       <FD><FL label="Notes"/><textarea className="inp" value={f.notes} onChange={e=>s("notes",e.target.value)} style={{minHeight:60}}/></FD>
@@ -258,6 +258,8 @@ export function WsInvoiceEditModal({invoice,onSave,onClose}) {
         <button className="btn btn-ghost" style={{flex:1}} onClick={onClose}>Cancel</button>
         <button className="btn btn-primary" style={{flex:2}} disabled={saving} onClick={async()=>{
           setSaving(true);
+          if(quoteDate&&f.invoice_date&&f.invoice_date<quoteDate){ alert(`Invoice date can't be before the quotation date (${quoteDate}).`); setSaving(false); return; }
+          if(invoice.payment_date&&f.invoice_date&&f.invoice_date>invoice.payment_date){ alert(`Invoice date can't be after the payment date (${invoice.payment_date}). Fix the payment date first.`); setSaving(false); return; }
           try{ await onSave(f); }catch(e){ alert(e.message); }
           finally{ setSaving(false); }
         }}>{saving?"Saving...":"💾 Save Changes"}</button>
@@ -338,6 +340,7 @@ export function WsPaymentModal({invoice,settings,onSave,onClose}) {
   const handleSave=async()=>{
     const paid=parseFloat(amount)||0;
     if(paid<=0){alert("Enter a valid amount");return;}
+    if(invoice.invoice_date&&date&&date<invoice.invoice_date){alert(`Payment date can't be before the invoice date (${invoice.invoice_date}).`);return;}
     const newPaid=Math.min((+invoice.paid_amount||0)+paid,+invoice.total||0);
     const newStatus=newPaid>=(+invoice.total||0)?"paid":newPaid>0?"partial":"unpaid";
     setSaving(true);
@@ -385,7 +388,7 @@ export function WsPaymentModal({invoice,settings,onSave,onClose}) {
         </div>
       </FG>
       <FG>
-        <div><FL label="Payment Date"/><input className="inp" type="date" value={date} onChange={e=>setDate(e.target.value)}/></div>
+        <div><FL label="Payment Date"/><input className="inp" type="date" min={invoice.invoice_date||undefined} value={date} onChange={e=>setDate(e.target.value)}/>{invoice.invoice_date&&<div style={{fontSize:11,color:"var(--text3)",marginTop:3}}>Invoice dated {invoice.invoice_date} — payment can't be earlier</div>}</div>
         <div><FL label="Reference / Receipt No"/><input className="inp" value={ref} onChange={e=>setRef(e.target.value)} placeholder="Optional"/></div>
       </FG>
       <div style={{display:"flex",gap:10,marginTop:16}}>

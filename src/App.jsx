@@ -9344,6 +9344,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
             wsSubStatus={role==="workshop"?(subStatus?.status??sub?.status??null):null}
             onGoToSpareShopTab={()=>setTab("wsspareshop")}
             onGoToReport={()=>setTab("wsreport")}
+            onGoToJobs={()=>setTab("workshop")}
             onGoBackFromReport={prevTabRef.current&&prevTabRef.current!=="wsreport"?()=>setTab(prevTabRef.current):null}
             onEditPart={async(p)=>{const ok=await acquireLock("part",p.id);if(!ok)return;const fresh=await api.get("parts",`id=eq.${p.id}&select=*`);openM("editPart",Array.isArray(fresh)&&fresh[0]?fresh[0]:p);}}
             onDeletePart={async(p)=>{await deletePart(p.id);}}

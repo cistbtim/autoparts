@@ -125,6 +125,7 @@ export function WorkshopPage({jobs,jobsLoading=false,jobItems,invoices,quotes=[]
   const jobIdFilterSet = useMemo(()=> jobIdFilter ? new Set(jobIdFilter.jobIds) : null, [jobIdFilter]);
   const [bookIn,         setBookIn]         = useState(false);
   const [outstandingOpen, setOutstandingOpen] = useState(false); // Report → Outstanding card drill-down
+  const [cardDrill, setCardDrill] = useState(null); // Report → "total"|"month"|"active"|"quotes" card drill-down
   // Fires from the "Book In Car" button relocated into the header strip (App.jsx velg-mainstrip)
   // on desktop widths — a counter (not a bool) so a repeat click while already open still registers.
   useEffect(()=>{ if(headerBookInTrigger) setBookIn(true); },[headerBookInTrigger]);
@@ -636,6 +637,69 @@ export function WorkshopPage({jobs,jobsLoading=false,jobItems,invoices,quotes=[]
                       );
                     })}
                   </tbody>
+                </table>
+              </div>
+            )}
+          </Overlay>
+        );
+      })()}
+      {cardDrill&&(()=>{
+        const now=new Date();
+        const thisMonth=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}`;
+        const close=()=>setCardDrill(null);
+        const openJob=j=>{ if(!j) return; close(); setActiveJob(j); setView("job"); };
+        const isQ=cardDrill==="quotes";
+        let rows, title;
+        if(isQ){
+          title="📝 Pending Quotes";
+          rows=quotes.filter(q=>["draft","sent"].includes(q.status)).sort((a,b)=>new Date(b.quote_date||0)-new Date(a.quote_date||0));
+        }else{
+          const base=cardDrill==="month"?jobs.filter(j=>(j.date_in||"").startsWith(thisMonth)):cardDrill==="active"?jobs.filter(j=>j.status==="In Progress"):jobs;
+          title=cardDrill==="month"?"📅 This Month Jobs":cardDrill==="active"?"⚙️ Active Jobs":"🔧 All Jobs";
+          rows=[...base].sort((a,b)=>new Date(b.date_in||0)-new Date(a.date_in||0));
+        }
+        return (
+          <Overlay onClose={close}>
+            <MHead title={title} sub={`${rows.length} ${isQ?"quote":"job"}${rows.length===1?"":"s"} · click a row to open the job`} onClose={close}/>
+            {rows.length===0?(
+              <div style={{padding:24,textAlign:"center",color:"var(--text3)"}}>Nothing here</div>
+            ):(
+              <div style={{overflow:"auto",maxHeight:"60vh"}}>
+                <table className="tbl" style={{width:"100%"}}>
+                  {isQ?(
+                    <>
+                      <thead><tr><th>Quote ID</th><th>Customer</th><th>Date</th><th>Status</th><th style={{textAlign:"right"}}>Total</th></tr></thead>
+                      <tbody>
+                        {rows.map(q=>{
+                          const j=jobs.find(jb=>jb.id===q.job_id);
+                          return (
+                            <tr key={q.id} title={j?"Open job card":"Job card not found"} style={{cursor:j?"pointer":"default"}} onClick={()=>openJob(j)}>
+                              <td><code style={{fontFamily:"DM Mono,monospace",fontSize:11}}>{q.id}</code></td>
+                              <td>{q.quote_customer||j?.customer_name||"—"}</td>
+                              <td style={{fontSize:12}}>{q.quote_date}</td>
+                              <td style={{fontSize:12}}>{q.status}</td>
+                              <td style={{textAlign:"right",fontWeight:700,fontFamily:"Rajdhani,sans-serif",color:"var(--accent)"}}>{fmt(q.total)}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </>
+                  ):(
+                    <>
+                      <thead><tr><th>Job ID</th><th>Customer</th><th>Vehicle</th><th>Date In</th><th>Status</th></tr></thead>
+                      <tbody>
+                        {rows.map(j=>(
+                          <tr key={j.id} title="Open job card" style={{cursor:"pointer"}} onClick={()=>openJob(j)}>
+                            <td><code style={{fontFamily:"DM Mono,monospace",fontSize:11}}>{j.id}</code></td>
+                            <td>{j.customer_name||"—"}</td>
+                            <td style={{fontSize:12}}>{[j.vehicle_reg,j.vehicle_make,j.vehicle_model].filter(Boolean).join(" ")||"—"}</td>
+                            <td style={{fontSize:12}}>{j.date_in}</td>
+                            <td style={{fontSize:12}}>{j.status}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </>
+                  )}
                 </table>
               </div>
             )}
@@ -2812,13 +2876,16 @@ ${inv?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>${C} ${(+inv
               ["Collected",fmt(totalPaid),"var(--green)","💚"],
               ["Outstanding",fmt(totalOutstanding),"var(--red)","⚠️"],
               ["Renewals Submitted",wsLicenceRenewals.length,"#22d3ee","🪪"],
-            ].map(([l,v,c,ic])=>(
-              <div key={l} className="card" onClick={l==="Outstanding"?()=>setOutstandingOpen(true):undefined} title={l==="Outstanding"?"Click to see unpaid invoices":undefined} style={{padding:"12px 14px",cursor:l==="Outstanding"?"pointer":undefined}}>
+            ].map(([l,v,c,ic])=>{
+              const drill={"Total Jobs":"total","This Month Jobs":"month","Active Jobs":"active","Pending Quotes":"quotes"}[l];
+              return (
+              <div key={l} className="card" onClick={l==="Outstanding"?()=>setOutstandingOpen(true):drill?()=>setCardDrill(drill):undefined} title={l==="Outstanding"?"Click to see unpaid invoices":drill?"Click to see the list":undefined} style={{padding:"12px 14px",cursor:(l==="Outstanding"||drill)?"pointer":undefined}}>
                 <div style={{fontSize:18,marginBottom:4}}>{ic}</div>
                 <div style={{fontSize:11,color:"var(--text3)",marginBottom:2}}>{l}</div>
                 <div style={{fontWeight:700,fontSize:15,fontFamily:"Rajdhani,sans-serif",color:c}}>{v}</div>
               </div>
-            ))}
+              );
+            })}
           </div>
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:14,flexWrap:"wrap"}}>
             {/* Job status breakdown */}

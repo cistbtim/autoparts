@@ -1,5 +1,5 @@
 # Starts the Vite dev server (if not already running) and a Cloudflare quick tunnel,
-# then prints the public tunnel URL. Used by scripts/notify-whatsapp.ps1.
+# then prints the public tunnel URL.
 
 $ErrorActionPreference = 'Stop'
 $ProjectRoot = Split-Path -Parent $PSScriptRoot

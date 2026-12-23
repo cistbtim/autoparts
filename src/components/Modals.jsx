@@ -10309,11 +10309,12 @@ export function BranchUsersPage({branchId, branchName, user}) {
 // ═══════════════════════════════════════════════════════════════
 // BRANCH TRANSFER REQUESTS PAGE
 // ═══════════════════════════════════════════════════════════════
-export function TransferRequestCard({r,branches=[],role,currentBranch,settings,branchStock=[],parts=[],suppliers=[],partSuppliers=[],inquiries=[],supplierInvoices=[],onSendInquiry,onManualQuote,onAcceptQuote,onCancelOrder,onEditPart,t={},onRefresh,onDelete,rfqQuotes=[],rfqItems=[],onCreateRfqSession,onGoToRfqSession}) {
+export function TransferRequestCard({r,branches=[],role,user,currentBranch,settings,branchStock=[],parts=[],suppliers=[],partSuppliers=[],inquiries=[],supplierInvoices=[],onSendInquiry,onManualQuote,onAcceptQuote,onCancelOrder,onEditPart,t={},onRefresh,onDelete,rfqQuotes=[],rfqItems=[],onCreateRfqSession,onGoToRfqSession}) {
   const Cs=curSym(settings?.currency||"ZAR R");
   const [acting,setActing]=useState(false);
   const [isReplying,setIsReplying]=useState(false);
-  const [replyForm,setReplyForm]=useState({});      // {itemIdx: {price,availability,notes,markup}}
+  const [replyForm,setReplyForm]=useState({});      // {itemIdx: {price,availability,notes,markup,rule,lead}}
+  const [preparing,setPreparing]=useState(false);   // looking up rule prices before the form opens
   const [replyNotes,setReplyNotes]=useState("");
   const [defaultMarkup,setDefaultMarkup]=useState("");
   const [patchErr,setPatchErr]=useState(null);
@@ -10364,22 +10365,26 @@ export function TransferRequestCard({r,branches=[],role,currentBranch,settings,b
   // before setting a price. One supplier per row (latest quote if they've
   // quoted more than once) so a cheaper quote never gets hidden behind a more
   // recently entered, pricier one.
+  // reply_price is always returned EXCL. VAT: a supplier who quoted incl. VAT is converted first.
   const supplierQuotesFor=(sku)=>{
     if(!sku) return [];
+    const vatDiv=1+(+settings?.tax_rate||0)/100;
     const upperSku=sku.toUpperCase();
     const bySupplier={};
-    const consider=(supplierId,id,supplier_name,reply_price,reply_notes,createdAt)=>{
-      if(reply_price==null) return;
+    const consider=(supplierId,id,supplier_name,rawPrice,reply_notes,createdAt,vat,lead_days)=>{
+      if(rawPrice==null) return;
+      const incl=vat==="incl";
+      const reply_price=incl?Math.round(+rawPrice/vatDiv*100)/100:rawPrice;
       const prev=bySupplier[supplierId];
-      if(!prev||new Date(createdAt||0)>new Date(prev._createdAt||0)) bySupplier[supplierId]={id,supplier_name,reply_price,reply_notes,_createdAt:createdAt};
+      if(!prev||new Date(createdAt||0)>new Date(prev._createdAt||0)) bySupplier[supplierId]={id,supplier_name,reply_price,reply_notes,_createdAt:createdAt,inclPrice:incl?+rawPrice:null,lead_days};
     };
     inquiries.filter(i=>(i.part_sku||"").toUpperCase()===upperSku&&i.reply_price!=null)
-      .forEach(i=>consider(i.supplier_id,i.id,i.supplier_name,i.reply_price,i.reply_notes,i.created_at));
+      .forEach(i=>consider(i.supplier_id,i.id,i.supplier_name,i.reply_price,i.reply_notes,i.created_at,i.reply_vat,i.reply_lead_days));
     // Bulk "Ask Suppliers — All Items" quotes live in rfq_quotes (unit_price), joined to
     // rfq_items for the SKU — same cost signal as an inquiry reply, just a different pipe.
     const itemIdsForSku=new Set(rfqItems.filter(ri=>(ri.part_sku||"").toUpperCase()===upperSku).map(ri=>ri.id));
     rfqQuotes.filter(q=>itemIdsForSku.has(q.rfq_item_id)&&q.unit_price!=null)
-      .forEach(q=>consider(q.supplier_id,q.id,q.supplier_name,q.unit_price,q.notes,q.quoted_at||q.created_at));
+      .forEach(q=>consider(q.supplier_id,q.id,q.supplier_name,q.unit_price,q.notes,q.quoted_at||q.created_at,q.reply_vat,q.lead_days));
     return Object.values(bySupplier).sort((a,b)=>(+a.reply_price)-(+b.reply_price));
   };
 
@@ -10430,7 +10435,25 @@ export function TransferRequestCard({r,branches=[],role,currentBranch,settings,b
     return stock;
   };
 
-  const startReply=()=>{
+  // Selling prices from the Automation rules (supplier's shipping %, then markup %), keyed by quote id.
+  // Empty when there are none or the lookup fails — the form then works from cost + Markup % as before.
+  const loadRulePrices=async()=>{
+    const ids=[...new Set(items.flatMap(it=>supplierQuotesFor(it.sku).map(q=>String(q.id))))];
+    if(!ids.length||!user?.username) return {};
+    try{
+      const resp=await fetch(`${SUPABASE_URL}/rest/v1/rpc/get_rule_sell_prices`,{method:"POST",signal:AbortSignal.timeout(6000),
+        headers:{apikey:SUPABASE_KEY,Authorization:`Bearer ${SUPABASE_KEY}`,"Content-Type":"application/json"},
+        body:JSON.stringify({p_user:user.username,p_pass:user.password||"",p_ids:ids})});
+      const res=resp.ok?await resp.json():null;
+      return Object.fromEntries((res?.prices||[]).map(p=>[String(p.quote_id),p]));
+    }catch{ return {}; }
+  };
+  const leadNote=(d)=>+d>0?`Lead time ${+d} day${+d===1?"":"s"}`:"";
+
+  const startReply=async()=>{
+    setPreparing(true);
+    const rules=await loadRulePrices();
+    setPreparing(false);
     const existing=Array.isArray(r.reply_items)?r.reply_items:[];
     // Branch's saved default markup — pre-fill every line that has a supplier cost
     // on file so the quote is ready to send without re-typing the markup each time.
@@ -10443,13 +10466,21 @@ export function TransferRequestCard({r,branches=[],role,currentBranch,settings,b
       const stock=getItemStock(it,r.supplying_branch_id);
       const autoAvail=stock==null?"in_stock":stock>0?"in_stock":"can_source";
       const hasPrevPrice=prev.price!=null&&prev.price!=="";
-      const sqs=!hasPrevPrice&&mk!=null?supplierQuotesFor(it.sku):[];
+      const allSqs=hasPrevPrice?[]:supplierQuotesFor(it.sku);
+      // Cheapest selling price according to the rules, if any supplier's quote has one
+      const rule=allSqs.filter(q=>+rules[String(q.id)]?.sell_ex>0)
+        .map(q=>({...rules[String(q.id)],supplier:q.supplier_name,quotedAt:q._createdAt,lead:q.lead_days}))
+        .sort((a,b)=>a.sell_ex-b.sell_ex)[0]||null;
+      const lead=leadNote(rule?rule.lead:allSqs[0]?.lead_days);
+      const availability=prev.availability||autoAvail;
+      const sqs=mk!=null?allSqs:[];
       const autoPrice=sqs.length>0?Math.round((+sqs[0].reply_price)*(1+mk/100)*100)/100:null;
       form[idx]={
-        price:hasPrevPrice?prev.price:(autoPrice??(it.price??"")),
-        availability:prev.availability||autoAvail,
-        notes:prev.notes||"",
-        markup:prev.markup??(sqs.length>0?mk:""),
+        price:hasPrevPrice?prev.price:(rule?+rule.sell_ex:autoPrice??(it.price??"")),
+        availability,
+        notes:prev.notes||(availability==="can_source"?lead:""),
+        markup:prev.markup??(rule?Math.round((rule.sell_ex/rule.cost_ex-1)*10000)/100:sqs.length>0?mk:""),
+        rule,lead,
       };
     });
     setReplyForm(form);
@@ -10468,7 +10499,7 @@ export function TransferRequestCard({r,branches=[],role,currentBranch,settings,b
         const sqs=supplierQuotesFor(it.sku);
         if(sqs.length===0) return;
         const cost=+sqs[0].reply_price;
-        next[idx]={...next[idx],markup:mk,price:Math.round(cost*(1+mk/100)*100)/100};
+        next[idx]={...next[idx],rule:null,markup:mk,price:Math.round(cost*(1+mk/100)*100)/100};
       });
       return next;
     });
@@ -10718,14 +10749,14 @@ export function TransferRequestCard({r,branches=[],role,currentBranch,settings,b
                 {sqs.map((sq,sqi)=>(
                   <div key={sq.id} style={{marginTop:sqi>0?6:0,padding:"6px 8px",borderRadius:7,background:sq.reply_notes?"rgba(251,191,36,.08)":"transparent",border:sq.reply_notes?"1px solid rgba(251,191,36,.25)":"none"}}>
                     <div style={{fontSize:11,color:"var(--text2)",display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
-                      🏭 <strong style={{color:sqi===0?"var(--green)":"var(--accent)"}}>{Cs}{(+sq.reply_price).toFixed(2)}</strong> — {sq.supplier_name}
+                      🏭 <strong style={{color:sqi===0?"var(--green)":"var(--accent)"}}>{Cs}{(+sq.reply_price).toFixed(2)}</strong> excl. VAT — {sq.supplier_name}{sq.inclPrice!=null&&<span style={{color:"var(--text3)"}}>(quoted {Cs}{sq.inclPrice.toFixed(2)} incl. VAT)</span>}
                       {sqi===0&&sqs.length>1&&<span style={{fontSize:9,color:"var(--green)",fontWeight:700}}>CHEAPEST</span>}
                       <button type="button" className="btn btn-ghost btn-xs" style={{padding:"1px 7px",fontSize:10}}
                         title={replyForm[idx]?.markup?`Applies this row's ${replyForm[idx].markup}% markup on top of cost`:"No markup % set on this row — uses raw cost"}
                         onClick={()=>setReplyForm(f=>{
                           const mk=+f[idx]?.markup||0;
                           const price=mk>0?Math.round((+sq.reply_price)*(1+mk/100)*100)/100:sq.reply_price;
-                          return {...f,[idx]:{...f[idx],price}};
+                          return {...f,[idx]:{...f[idx],price,rule:null}};
                         })}>Use cost</button>
                     </div>
                     {sq.reply_notes&&<div style={{fontSize:12,color:"var(--yellow)",fontWeight:600,marginTop:4}}>📝 {sq.reply_notes}</div>}
@@ -10736,7 +10767,10 @@ export function TransferRequestCard({r,branches=[],role,currentBranch,settings,b
             <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
               <div style={{flex:"1 1 120px"}}>
                 <label style={{fontSize:11,color:"var(--text3)",display:"block",marginBottom:3}}>Availability</label>
-                <select className="inp" value={replyForm[idx]?.availability||"in_stock"} onChange={e=>setReplyForm(f=>({...f,[idx]:{...f[idx],availability:e.target.value}}))} style={{fontSize:12}}>
+                <select className="inp" value={replyForm[idx]?.availability||"in_stock"} onChange={e=>{const v=e.target.value;setReplyForm(f=>{const c=f[idx]||{};
+                    // Supplier lead time only matters when the part has to be sourced
+                    const notes=v==="can_source"&&!c.notes?(c.lead||""):v!=="can_source"&&c.lead&&c.notes===c.lead?"":c.notes;
+                    return {...f,[idx]:{...c,availability:v,notes}};});}} style={{fontSize:12}}>
                   <option value="in_stock">✅ In Stock</option>
                   <option value="can_source">🔍 Can Source</option>
                   <option value="not_available">❌ Not Available</option>
@@ -10755,7 +10789,7 @@ export function TransferRequestCard({r,branches=[],role,currentBranch,settings,b
                     style={{fontSize:12,width:0,flex:1}}/>
                   <button type="button" className="btn btn-ghost btn-xs" style={{padding:"1px 8px",fontSize:11}}
                     onClick={()=>{
-                      const cost=+sqs[0].reply_price;
+                      const cost=+(replyForm[idx]?.rule?.cost_ex??sqs[0].reply_price);
                       const mk=+(replyForm[idx]?.markup)||0;
                       setReplyForm(f=>({...f,[idx]:{...f[idx],price:Math.round(cost*(1+mk/100)*100)/100}}));
                     }}>Apply</button>
@@ -10767,6 +10801,11 @@ export function TransferRequestCard({r,branches=[],role,currentBranch,settings,b
                   value={replyForm[idx]?.notes||""} onChange={e=>setReplyForm(f=>({...f,[idx]:{...f[idx],notes:e.target.value}}))} style={{fontSize:12}}/>
               </div>
             </div>
+            {replyForm[idx]?.rule&&replyForm[idx]?.availability!=="not_available"&&+replyForm[idx].price===+replyForm[idx].rule.sell_ex&&(
+              <div style={{fontSize:11,color:"var(--text2)",marginTop:6}}>
+                Automatic price: {replyForm[idx].rule.supplier} {Cs}{(+replyForm[idx].rule.cost_ex).toFixed(2)} + {+replyForm[idx].rule.shipping_pct}% shipping + {+replyForm[idx].rule.markup_pct}% markup{replyForm[idx].rule.quotedAt?` · quoted ${fmtD(replyForm[idx].rule.quotedAt)}`:""}
+              </div>
+            )}
             {replyForm[idx]?.availability!=="not_available"&&+replyForm[idx]?.price>0&&(settings?.tax_rate>0)&&(()=>{
               const p=+replyForm[idx].price, vat=p*(settings.tax_rate/100);
               return (
@@ -10813,8 +10852,8 @@ export function TransferRequestCard({r,branches=[],role,currentBranch,settings,b
       {/* Actions */}
       <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center",borderTop:"1px solid var(--border)",paddingTop:12,marginTop:4}}>
         {isSupplier&&!isReplying&&(r.status==="pending"||r.status==="quoted")&&
-          <button className="btn btn-purple btn-sm" style={actBtn} onClick={startReply}>
-            {r.status==="quoted"?"✏️ Edit Quote":"💬 Reply with Quote"}
+          <button className="btn btn-purple btn-sm" style={actBtn} disabled={preparing} onClick={startReply}>
+            {preparing?"⏳ Loading prices…":r.status==="quoted"?"✏️ Edit Quote":"💬 Reply with Quote"}
           </button>}
         {isSupplier&&r.status==="quoted"&&replyItems.length>0&&r.workshop_phone&&
           <a href={waLink(r.workshop_phone,waQuoteMsg)} target="_blank" rel="noreferrer" className="btn btn-sm" style={{background:"#25D366",color:"#fff",textDecoration:"none",...actBtn}}>💬 WhatsApp Quote</a>}
@@ -10866,7 +10905,7 @@ export function TransferRequestCard({r,branches=[],role,currentBranch,settings,b
   );
 }
 
-export function BranchTransferRequestsPage({branchStockRequests=[],branches=[],role,currentBranch,settings,branchStock=[],parts=[],suppliers=[],partSuppliers=[],inquiries=[],supplierInvoices=[],onSendInquiry,onManualQuote,onAcceptQuote,onCancelOrder,onEditPart,t={},onRefresh,onDelete,rfqQuotes=[],rfqItems=[],onCreateRfqSession,onGoToRfqSession}) {
+export function BranchTransferRequestsPage({branchStockRequests=[],branches=[],role,user,currentBranch,settings,branchStock=[],parts=[],suppliers=[],partSuppliers=[],inquiries=[],supplierInvoices=[],onSendInquiry,onManualQuote,onAcceptQuote,onCancelOrder,onEditPart,t={},onRefresh,onDelete,rfqQuotes=[],rfqItems=[],onCreateRfqSession,onGoToRfqSession}) {
   const [refreshing,setRefreshing]=useState(false);
   const onRefreshRef=useRef(onRefresh);
   useEffect(()=>{onRefreshRef.current=onRefresh;},[onRefresh]);
@@ -10910,7 +10949,7 @@ export function BranchTransferRequestsPage({branchStockRequests=[],branches=[],r
       {sorted.length===0&&<div style={{textAlign:"center",padding:48,color:"var(--text3)"}}>No transfer requests yet</div>}
 
       {sorted.map(r=>(
-        <TransferRequestCard key={r.id} r={r} branches={branches} role={role} currentBranch={currentBranch} settings={settings} branchStock={branchStock} parts={parts} suppliers={suppliers} partSuppliers={partSuppliers} inquiries={inquiries} supplierInvoices={supplierInvoices} onSendInquiry={onSendInquiry} onManualQuote={onManualQuote} onAcceptQuote={onAcceptQuote} onCancelOrder={onCancelOrder} onEditPart={onEditPart} t={t} onRefresh={onRefresh} onDelete={onDelete} rfqQuotes={rfqQuotes} rfqItems={rfqItems} onCreateRfqSession={onCreateRfqSession} onGoToRfqSession={onGoToRfqSession}/>
+        <TransferRequestCard key={r.id} r={r} branches={branches} role={role} user={user} currentBranch={currentBranch} settings={settings} branchStock={branchStock} parts={parts} suppliers={suppliers} partSuppliers={partSuppliers} inquiries={inquiries} supplierInvoices={supplierInvoices} onSendInquiry={onSendInquiry} onManualQuote={onManualQuote} onAcceptQuote={onAcceptQuote} onCancelOrder={onCancelOrder} onEditPart={onEditPart} t={t} onRefresh={onRefresh} onDelete={onDelete} rfqQuotes={rfqQuotes} rfqItems={rfqItems} onCreateRfqSession={onCreateRfqSession} onGoToRfqSession={onGoToRfqSession}/>
       ))}
     </div>
   );

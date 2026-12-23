@@ -218,7 +218,7 @@ export function RequestsKanbanPage({
     if(type==="transfer")return(
       <Overlay onClose={closeDetail} wide>
         <MHead title="🔄 Branch Transfer Request" sub={raw.workshop_name||"Request"} onClose={closeDetail}/>
-        <TransferRequestCard r={raw} branches={branches} role={role} currentBranch={currentBranch}
+        <TransferRequestCard r={raw} branches={branches} role={role} user={user} currentBranch={currentBranch}
           settings={settings} branchStock={branchStock} parts={parts} suppliers={suppliers} partSuppliers={partSuppliers} inquiries={inquiries} supplierInvoices={supplierInvoices} onSendInquiry={onSendInquiry} onManualQuote={onManualQuote} onAcceptQuote={onAcceptQuote} onCancelOrder={onCancelOrder} onEditPart={onEditPart} t={t}
           rfqQuotes={rfqQuotes} rfqItems={rfqItems} onCreateRfqSession={onCreateRfqSession} onGoToRfqSession={onGoToRfqSession}
           onRefresh={onRefresh} onDelete={onDeleteTransfer}/>

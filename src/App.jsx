@@ -4978,15 +4978,19 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
   };
 
   const selectRfqQuote=async(quoteId,rfqItemId)=>{
+    // Only the previous winner changes back (to "quoted"). Never reset the others to "pending":
+    // that status means "waiting for the supplier" to n8n and to automatic Ask Suppliers.
+    const nextStatus=(q)=>q.id===quoteId?"selected":q.status==="selected"?"quoted":q.status;
     const itemQuotes=rfqQuotes.filter(q=>q.rfq_item_id===rfqItemId);
     for(const q of itemQuotes){
-      await api.patch("rfq_quotes","id",q.id,{status:q.id===quoteId?"selected":"pending"});
+      const status=nextStatus(q);
+      if(status!==q.status) await api.patch("rfq_quotes","id",q.id,{status});
     }
     // Keep app-level rfqQuotes in sync immediately — createPOFromRfq (and anything
     // else reading rfqQuotes) needs the real status right away, not just RfqPage's
     // own optimistic local view, otherwise "Create PO" sees stale statuses and finds
     // nothing selected until the user happens to click Refresh first.
-    setRfqQuotes(prev=>prev.map(q=>q.rfq_item_id===rfqItemId?{...q,status:q.id===quoteId?"selected":"pending"}:q));
+    setRfqQuotes(prev=>prev.map(q=>q.rfq_item_id===rfqItemId?{...q,status:nextStatus(q)}:q));
   };
 
   const unselectRfqQuote=async(quoteId)=>{

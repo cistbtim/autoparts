@@ -176,7 +176,7 @@ begin
       if v_fresh_days > 0 and (
         exists (select 1 from rfq_quotes q join rfq_items it on it.id::text = q.rfq_item_id::text
                 where q.supplier_id::text = v_ps.sid and it.part_id::text = v_pid
-                  and q.status = 'quoted' and q.quoted_at is not null
+                  and q.unit_price is not null and q.quoted_at is not null   -- any status: a chosen quote is 'selected'
                   and q.quoted_at::timestamptz > now() - make_interval(days => v_fresh_days))
         or
         exists (select 1 from inquiries i
@@ -190,7 +190,7 @@ begin
 
       -- 4. already waiting on this supplier for this part (any open request): reuse, never duplicate
       if exists (select 1 from rfq_quotes q join rfq_items it on it.id::text = q.rfq_item_id::text
-                 where q.status = 'pending' and q.supplier_id::text = v_ps.sid and it.part_id::text = v_pid) then
+                 where q.status = 'pending' and q.unit_price is null and q.supplier_id::text = v_ps.sid and it.part_id::text = v_pid) then
         v_reused := v_reused + 1;
         continue;
       end if;

@@ -13966,7 +13966,17 @@ function WsSpareShopTab({linkedBranch,linkedBranchId,mainBranchId,settings,onPla
                       </div>
                       <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
                         <span style={{fontSize:11,fontWeight:600,padding:"1px 6px",borderRadius:99,background:`${avColor}18`,color:avColor}}>{avLabel}</span>
-                        {it.availability!=="not_available"&&+it.price>0&&<span style={{fontSize:14,fontWeight:800,color:"var(--accent)"}}>{Cs}{(+it.price).toFixed(2)}</span>}
+                        {it.availability!=="not_available"&&+it.price>0&&(()=>{
+                          // The spare shop quotes per unit, excl. VAT — always say so, and show the VAT-inclusive price
+                          const rate=+(linkedBranch?.tax_rate??settings?.tax_rate)||0;
+                          const p=+it.price, vat=p*rate/100, each=+it.qty>1?" each":"";
+                          return (
+                            <span style={{display:"flex",flexDirection:"column",alignItems:"flex-end",lineHeight:1.35}}>
+                              <span style={{fontSize:14,fontWeight:800,color:"var(--accent)"}}>{Cs}{p.toFixed(2)}{rate>0&&<span style={{fontSize:11,fontWeight:600,color:"var(--text3)"}}> excl. VAT{each}</span>}</span>
+                              {rate>0&&<span style={{fontSize:11,color:"var(--text3)"}}>+ VAT ({rate}%) {Cs}{vat.toFixed(2)} = <strong style={{fontSize:13,color:"var(--text)"}}>{Cs}{(p+vat).toFixed(2)} incl. VAT{each}</strong></span>}
+                            </span>
+                          );
+                        })()}
                         {it.notes&&<span style={{fontSize:11,color:"var(--text3)"}}>({it.notes})</span>}
                       </div>
                     </div>

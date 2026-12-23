@@ -10520,7 +10520,10 @@ export function TransferRequestCard({r,branches=[],role,currentBranch,settings,b
   };
 
   // WhatsApp messages
-  const quotedList=replyItems.map(i=>`• ${i.name}${i.qty>1?` ×${i.qty}`:""} — ${i.availability==="not_available"?"❌ Not available":i.availability==="can_source"?`🔍 Can source · ${Cs}${(+i.price||0).toFixed(2)}`:`✅ In stock · ${Cs}${(+i.price||0).toFixed(2)}`}${i.notes?` (${i.notes})`:""}`).join("\n");
+  // Quoted prices are per unit, excl. VAT — same rate as the reply form's Incl. VAT line
+  const quoteVat=+settings?.tax_rate||0;
+  const quotePrice=(i)=>{const p=+i.price||0;return `${Cs}${p.toFixed(2)}${quoteVat>0&&p>0?` excl. VAT (${Cs}${(p*(1+quoteVat/100)).toFixed(2)} incl. VAT)`:""}${+i.qty>1&&p>0?" each":""}`;};
+  const quotedList=replyItems.map(i=>`• ${i.name}${i.qty>1?` ×${i.qty}`:""} — ${i.availability==="not_available"?"❌ Not available":i.availability==="can_source"?`🔍 Can source · ${quotePrice(i)}`:`✅ In stock · ${quotePrice(i)}`}${i.notes?` (${i.notes})`:""}`).join("\n");
   const waQuoteMsg=`Hi ${r.workshop_name||"there"}, here is your parts quote from ${supplyingBranch?.name||"the branch"}:\n\n${quotedList}${r.reply_notes?`\n\nNotes: ${r.reply_notes}`:""}\n\nPlease confirm if you'd like to proceed.`;
   const waReadyMsg=`Hi ${r.workshop_name||"there"}, your parts are ready for collection at ${supplyingBranch?.name||"the branch"}. Thank you!`;
 

@@ -179,6 +179,7 @@ export function RfqQuoteReplyPage({token}) {
   const [session,setSession]=useState(null);
   const [avail,setAvail]=useState("in_stock"); // "in_stock" | "not_available"
   const [form,setForm]=useState({supplier_part_no:"",unit_price:"",stock_qty:"",lead_days:"",notes:""});
+  const [vat,setVat]=useState(""); // "Prices are": "incl" | "excl" — required, no default
   const [saved,setSaved]=useState(false);
   const [loading,setLoading]=useState(true);
 
@@ -187,6 +188,7 @@ export function RfqQuoteReplyPage({token}) {
       if(!Array.isArray(r)||!r[0]){setLoading(false);return;}
       const q=r[0];
       setQuote(q);
+      if(q.reply_vat==="incl"||q.reply_vat==="excl") setVat(q.reply_vat);
       if(q.status==="quoted"||q.status==="not_available") setSaved(true);
       if(q.availability==="not_available") setAvail("not_available");
       setForm({
@@ -209,7 +211,9 @@ export function RfqQuoteReplyPage({token}) {
   const submit=async()=>{
     const notAvail=avail==="not_available";
     if(!notAvail&&!form.unit_price){alert("Please enter unit price");return;}
+    if(!notAvail&&vat!=="incl"&&vat!=="excl"){alert("Please choose whether your prices include VAT");return;}
     await api.patch("rfq_quotes","token",token,{
+      ...(notAvail?{}:{reply_vat:vat,reply_source:"portal"}),
       supplier_part_no:form.supplier_part_no,
       unit_price:notAvail?null:+form.unit_price,
       stock_qty:notAvail?0:form.stock_qty?+form.stock_qty:null,
@@ -300,6 +304,12 @@ export function RfqQuoteReplyPage({token}) {
                   <div><FL label="Stock Available"/>
                     <input className="inp" type="number" value={form.stock_qty} onChange={e=>setForm(p=>({...p,stock_qty:e.target.value}))} placeholder="qty"/></div>
                 </FG>
+                <FD><FL label="Prices are *"/>
+                  <select className="inp" value={vat} onChange={e=>setVat(e.target.value)} style={{fontSize:16,minHeight:44}}>
+                    <option value="" disabled>Select…</option>
+                    <option value="excl">Excluding VAT</option>
+                    <option value="incl">Including VAT</option>
+                  </select></FD>
                 <FD><FL label="Lead Time (days)"/>
                   <input className="inp" type="number" value={form.lead_days} onChange={e=>setForm(p=>({...p,lead_days:e.target.value}))} placeholder="e.g. 7"/></FD>
               </>

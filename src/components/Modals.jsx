@@ -4623,7 +4623,7 @@ export function PartModal({part,onSave,onDelete,onClose,t,vehicles=[],partFitmen
                     {(q.status==="quoted"||q.status==="selected")&&(
                       <div style={{background:"rgba(52,211,153,.07)",borderRadius:8,padding:"7px 10px",marginBottom:6}}>
                         <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:"4px 12px",fontSize:12}}>
-                          {q.unit_price!=null&&<div><span style={{color:"var(--text3)"}}>Price: </span><span style={{fontWeight:700,color:"var(--green)",fontFamily:"Rajdhani,sans-serif",fontSize:14}}>{fmtAmt(q.unit_price)}</span></div>}
+                          {q.unit_price!=null&&<div><span style={{color:"var(--text3)"}}>Price: </span><span style={{fontWeight:700,color:"var(--green)",fontFamily:"Rajdhani,sans-serif",fontSize:14}}>{fmtAmt(q.unit_price)}</span>{q.reply_vat&&<span style={{color:"var(--text3)",fontSize:10,marginLeft:4}}>{q.reply_vat==="incl"?"incl VAT":"excl VAT"}</span>}</div>}
                           {q.stock_qty!=null&&<div><span style={{color:"var(--text3)"}}>Stock: </span><span style={{fontWeight:600}}>{q.stock_qty}</span></div>}
                           {q.supplier_part_no&&<div><span style={{color:"var(--text3)"}}>Part#: </span><span style={{fontFamily:"DM Mono,monospace",fontSize:11,color:"var(--green)"}}>{q.supplier_part_no}</span></div>}
                           {q.lead_days!=null&&<div><span style={{color:"var(--text3)"}}>Lead: </span><span>{q.lead_days}d</span></div>}

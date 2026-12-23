@@ -23,7 +23,13 @@ const rpc = async (fn, args) => {
 
 const str = (v) => (v === null || v === undefined ? "" : String(v));
 
-const toCard = (line) => ({
+// Which table the token belongs to: Procurement inquiries, or Branch Transfer / RFQ quotes.
+const SOURCES = {
+  inquiries: { get: "get_rfq_batch", submit: "submit_rfq_batch_line", idArg: "p_inquiry_id", open: ["pending", "replied"] },
+  quotes: { get: "get_rfq_quote_batch", submit: "submit_rfq_quote_batch_line", idArg: "p_quote_id", open: ["pending", "quoted", "not_available"] },
+};
+
+const toCard = (line, source) => ({
   line,
   savedVat: str(line.reply_vat), // what the stored quote says
   form: {
@@ -31,7 +37,7 @@ const toCard = (line) => ({
     lead: str(line.reply_lead_days), vat: "", notes: str(line.reply_notes),
   },
   quoted: line.reply_price !== null && line.reply_price !== undefined,
-  locked: line.status !== "pending" && line.status !== "replied",
+  locked: !SOURCES[source].open.includes(line.status),
   dirty: false,
   saving: false,
   saved: false,
@@ -68,20 +74,28 @@ export function RfqBatchPortalPage({ token }) {
   const [busy, setBusy] = useState(false);
   const [vat, setVat] = useState(""); // one "Prices are" setting for the whole page
   const [photos, setPhotos] = useState({}); // part SKU -> image_url
+  const [source, setSource] = useState("inquiries"); // "inquiries" | "quotes"
 
   const load = useCallback(async () => {
     if (!token || token.length < 12) { setState("invalid"); return; }
     setState("loading");
     try {
-      const res = await rpc("get_rfq_batch", { p_token: token });
+      // inquiries first, then Branch Transfer / RFQ quotes
+      let src = "inquiries";
+      let res = await rpc(SOURCES.inquiries.get, { p_token: token });
+      if (res?.state === "invalid") {
+        try { res = await rpc(SOURCES.quotes.get, { p_token: token }); src = "quotes"; }
+        catch { /* function not installed yet: the token is simply invalid */ }
+      }
       if (res?.state !== "ok") { setState(res?.state === "expired" ? "expired" : "invalid"); return; }
+      setSource(src);
       setSupplier(res.supplier_name || "");
       setBranchId(res.branch_id || null);
       // Already on this request, else their last quote (the RPC may not be installed yet), else this phone.
       setVat((res.lines || []).find((l) => l.reply_vat)?.reply_vat
         || (await rpc("get_rfq_default_vat", { p_token: token }).catch(() => null))
         || readVat(res.supplier_name));
-      setCards((res.lines || []).map(toCard));
+      setCards((res.lines || []).map((l) => toCard(l, src)));
       setState("ok");
       // Photos are extra: the form works without them.
       const skus = (res.lines || []).map((l) => l.part_sku).filter(Boolean);
@@ -127,8 +141,8 @@ export function RfqBatchPortalPage({ token }) {
     const v = quoteValues(form);
     patchCard(id, { saving: true, errors: {}, error: "" });
     try {
-      const res = await rpc("submit_rfq_batch_line", {
-        p_token: token, p_inquiry_id: id, p_part_no: v.partNo, p_price: v.price,
+      const res = await rpc(SOURCES[source].submit, {
+        p_token: token, [SOURCES[source].idArg]: id, p_part_no: v.partNo, p_price: v.price,
         p_stock: v.stock, p_lead_days: v.lead, p_vat: v.vat, p_notes: v.notes,
       });
       if (!res?.ok) {

@@ -190,7 +190,8 @@ begin
 
       -- 4. already waiting on this supplier for this part (any open request): reuse, never duplicate
       if exists (select 1 from rfq_quotes q join rfq_items it on it.id::text = q.rfq_item_id::text
-                 where q.status = 'pending' and q.unit_price is null and q.supplier_id::text = v_ps.sid and it.part_id::text = v_pid) then
+                 where q.status = 'pending' and q.unit_price is null and coalesce(q.batch_token, '') <> 'legacy'  -- n8n never sends 'legacy'
+                   and q.supplier_id::text = v_ps.sid and it.part_id::text = v_pid) then
         v_reused := v_reused + 1;
         continue;
       end if;

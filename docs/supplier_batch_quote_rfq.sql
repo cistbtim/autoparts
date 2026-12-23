@@ -1,4 +1,6 @@
 -- Supplier portal for Branch Transfer RFQs (rfq_quotes): the ?rfqb=<batch_token> page now also reads these.
+-- Column types differ between tables (part_suppliers ids are bigint, rfq_* ids are text), so every cross-table
+-- comparison below is cast to text.
 -- Run once in the Supabase SQL editor, AFTER docs/supplier_batch_quote.sql. Safe to run again.
 -- The columns rfq_quotes.batch_token / reply_vat / reply_source and the cron + pricing trigger already exist.
 -- The inquiries functions (get_rfq_batch, submit_rfq_batch_line, get_rfq_default_vat) are not touched.
@@ -26,7 +28,7 @@ begin
   begin
     select max(s.reply_deadline::timestamptz) into v_deadline
     from rfq_sessions s
-    where s.id in (select rfq_id from rfq_quotes where batch_token = p_token);
+    where s.id::text in (select rfq_id::text from rfq_quotes where batch_token = p_token);
   exception when others then
     v_deadline := null;
   end;
@@ -51,7 +53,7 @@ begin
         'supplier_part_no', coalesce(
           nullif(q.supplier_part_no, ''),
           (select ps.supplier_part_no from part_suppliers ps
-            where ps.part_id = it.part_id and ps.supplier_id = q.supplier_id
+            where ps.part_id::text = it.part_id::text and ps.supplier_id::text = q.supplier_id::text
               and coalesce(ps.supplier_part_no, '') <> ''
             limit 1)),
         'reply_price', q.unit_price,
@@ -61,7 +63,7 @@ begin
         'reply_notes', q.notes
       ) order by it.part_sku, q.id)
       from rfq_quotes q
-      left join rfq_items it on it.id = q.rfq_item_id
+      left join rfq_items it on it.id::text = q.rfq_item_id::text
       where q.batch_token = p_token
     )
   );
@@ -94,7 +96,7 @@ begin
   begin
     select max(s.reply_deadline::timestamptz) into v_deadline
     from rfq_sessions s
-    where s.id in (select rfq_id from rfq_quotes where batch_token = p_token);
+    where s.id::text in (select rfq_id::text from rfq_quotes where batch_token = p_token);
   exception when others then
     v_deadline := null;
   end;
@@ -145,13 +147,13 @@ begin
   -- Remember the supplier's part number and last price, like the inquiries portal. The quote is kept if this fails.
   if v_part_no <> '' then
     begin
-      select part_id::text into v_part_id from rfq_items where id = v_row.rfq_item_id;
+      select part_id::text into v_part_id from rfq_items where id::text = v_row.rfq_item_id::text;
       if v_part_id is not null then
         update part_suppliers set
           supplier_part_no = v_part_no,
           last_price       = round(p_price, 2),
           last_reply_date  = to_char(v_now at time zone 'utc', 'YYYY-MM-DD')
-        where part_id::text = v_part_id and supplier_id = v_row.supplier_id;
+        where part_id::text = v_part_id and supplier_id::text = v_row.supplier_id::text;
       end if;
     exception when others then
       raise warning 'part_suppliers update skipped: %', sqlerrm;
@@ -179,3 +181,15 @@ notify pgrst, 'reload schema';
 --          notes=null, supplier_part_no=null, reply_vat=null, reply_source=null, quoted_at=null, availability=null
 --   where id = '<quote id>';
 -- (Check the row's values first; if it had a supplier_part_no before, restore it.)
+
+-- ── TEST IN SQL (run after the functions above; nothing is kept) ─────────────
+-- 1) Read: expect state 'ok' and one line for quote RFQQ-1798006846104-3.
+--   select public.get_rfq_quote_batch('43b519ade93d4ee0a545a2f72c20014f94880d56');
+-- 2) Bad / short tokens: expect state 'invalid'.
+--   select public.get_rfq_quote_batch('short'), public.get_rfq_quote_batch('000000000000000000');
+-- 3) Submit inside a transaction that is rolled back (a plain select in the SQL editor commits, so use begin/rollback):
+--   begin;
+--   select public.submit_rfq_quote_batch_line('43b519ade93d4ee0a545a2f72c20014f94880d56','RFQQ-1798006846104-3','TEST-123',100.50,5,3,'excl','test');
+--   select id, status, unit_price, stock_qty, lead_days, reply_vat, reply_source, availability, quoted_at from rfq_quotes where id='RFQQ-1798006846104-3';
+--   rollback;
+-- Expect {"ok": true} and status 'quoted', reply_source 'portal_batch'. Check for a 'part_suppliers update skipped' warning in the messages.

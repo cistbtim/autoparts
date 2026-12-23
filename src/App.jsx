@@ -20,6 +20,7 @@ import { HelpIcon } from "./components/HelpIcon.jsx";
 import { helpUrl } from "./lib/tutorials.js";
 import { SystemMapPage } from "./components/SystemMap.jsx";
 import { AgentOfficePage } from "./components/AgentOffice.jsx";
+import { AutomationSettingsPage } from "./components/AutomationSettings.jsx";
 import { RequestsKanbanPage } from "./components/RequestsKanban.jsx";
 import db from "./lib/db.js";
 import { SupplierImportModal } from "./components/SupplierImport.jsx";
@@ -5633,6 +5634,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
         {id:"vehicles",icon:"🚗",label:t.vehicleMgmt||"Vehicles",roles:["admin"]},
         {id:"branches",icon:"🏢",label:t.branchMgmt||"Branches",roles:["admin"],badge:branches.filter(b=>b.status==="pending").length||0},
         {id:"settings",icon:"⚙️",label:t.settings,roles:["admin"]},
+        {id:"automation",icon:"🤖",label:"Automation",roles:["admin"]},
         {id:"partmatch",icon:"🔗",label:"Part Library Matching",roles:["admin"]},
         {id:"users",icon:"🔑",label:t.users,roles:["admin"]},
         {id:"marketplace",icon:"💰",label:"Scrapyard Match",roles:["admin"]},
@@ -5652,7 +5654,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
       if(isMobileDevice&&c.id==="systemMap") return false;
       if(isBranchUser){
         // branch users see admin tabs scoped to their role
-        const BA_HIDE=new Set(["dashboard","loginlogs","wsgrowth","adclicks","adcontracts","branches","settings","users","wssubscriptions","vehicles","systemMap","workshopfeedback"]);
+        const BA_HIDE=new Set(["dashboard","loginlogs","wsgrowth","adclicks","adcontracts","branches","settings","automation","users","wssubscriptions","vehicles","systemMap","workshopfeedback"]);
         if(!c.roles.includes("admin")||BA_HIDE.has(c.id)) return false;
         // branchAdminOnly items only visible to branch_admin
         if(c.branchAdminOnly && role!=="branch_admin") return false;
@@ -9454,6 +9456,8 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
             }}
             parts={parts} setParts={setParts} wsSuppliers={workshopSuppliers} branchId={currentBranch?.id||null} showToast={showToast}/>
         )}
+
+        {tab==="automation"&&role==="admin"&&<AutomationSettingsPage user={user} showToast={showToast}/>}
 
         {tab==="settings"&&role==="admin"&&(
           <SettingsPage settings={settings} onSave={saveSettings} t={t}

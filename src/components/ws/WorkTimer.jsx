@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Overlay, MHead, FL } from "../shared.jsx";
+import { Overlay, MHead, FL, DriveImg, ImgLightbox } from "../shared.jsx";
 import { api } from "../../lib/api.js";
 import { makeId } from "../../lib/helpers.js";
 import { sendJobMessage } from "../../lib/jobMessages.js";
@@ -12,6 +12,12 @@ const FORGOTTEN_MIN = 12 * 60; // a timer running longer than this was most like
 const ACTIVE = ["Pending", "Checkup", "In Progress", "Quoting", "Ordered"];
 const PAUSE_REASONS = ["Waiting for parts", "Waiting for customer approval", "Moved to another car", "Lunch / break", "End of day", "Work finished"];
 const NOTIFY = [["reception", "🛎️ Reception"], ["owner", "👑 Owner"], ["parts", "🔩 Parts buyer"]];
+
+// Who most likely needs to know, by pause reason. Only a starting choice: it can be changed before sending.
+const SUGGEST = { "Waiting for parts": "parts", "Waiting for customer approval": "reception" };
+const suggestFor = (note) => SUGGEST[Object.keys(SUGGEST).find((r) => (note || "").startsWith(r))] || "owner";
+const PHOTO_FIELDS = ["photo_front", "photo_front_left", "photo_front_right", "photo_side", "photo_left", "photo_right", "photo_rear", "photo_rear_left", "photo_rear_right"];
+const realNote = (e) => (e?.note && e.note !== "manual" ? e.note : "");
 
 const pad = (n) => String(n).padStart(2, "0");
 const clock = (min) => { const s = Math.max(0, Math.floor(min * 60)); return `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`; };
@@ -55,12 +61,12 @@ function StartModal({ job, me, names, running, jobName, onSave, onClose }) {
   );
 }
 
-// One form for "Pause" (entry given) and "Memo / notify" (no entry).
-function NoteModal({ job, entry, now, onSave, onClose }) {
+// One form for "Pause" (entry given) and "Memo / notify" (no entry; `about` is the earlier pause it is about).
+function NoteModal({ job, car, entry, about, now, onSave, onClose }) {
   const forgotten = entry && runMin(entry, now) > FORGOTTEN_MIN;
   const [reason, setReason] = useState("");
-  const [text, setText] = useState("");
-  const [to, setTo] = useState([]);
+  const [text, setText] = useState(about || "");
+  const [to, setTo] = useState(about ? [suggestFor(about)] : []);
   const [h, setH] = useState("");
   const [m, setM] = useState("");
   const [busy, setBusy] = useState(false);
@@ -69,7 +75,7 @@ function NoteModal({ job, entry, now, onSave, onClose }) {
   const ready = entry ? (!forgotten || typedMin > 0) && (!to.length || note) : !!text.trim();
   return (
     <Overlay onClose={onClose} maxWidth={480}>
-      <MHead title={`${entry ? "⏸ Pause" : "📝 Memo / notify"}: ${job?.vehicle_reg || "job"}`} onClose={onClose} />
+      <MHead title={`${entry ? "⏸ Pause" : about ? "💬 Send message" : "📝 Memo / notify"}: ${job?.vehicle_reg || "job"}`} onClose={onClose} />
       {forgotten && (
         <div style={{ background: "rgba(251,191,36,.15)", border: "1px solid rgba(251,191,36,.5)", borderRadius: 8, padding: "10px 12px", marginBottom: 14, fontSize: 13 }}>
           <div style={{ marginBottom: 8 }}>⚠️ This timer has been running since {since(entry.started_at)}. How long did {entry.mechanic_name || "the mechanic"} really work?</div>
@@ -80,29 +86,35 @@ function NoteModal({ job, entry, now, onSave, onClose }) {
         </div>
       )}
       {entry && <><FL label="Why (optional)" /><Chips options={PAUSE_REASONS.map((r) => [r, r])} isOn={(k) => k === reason} onPick={(k) => setReason(k === reason ? "" : k)} /></>}
-      <FL label={entry ? "Memo (optional)" : "Memo *"} />
+      <FL label={entry ? "Memo (optional)" : about ? "Message *" : "Memo *"} />
       <textarea className="inp" rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder="e.g. Rear pads fitted, sensor still needed" style={{ marginBottom: 12 }} />
-      <FL label="Notify (optional)" />
+      <FL label={about ? "Send to" : "Notify (optional)"} />
       <Chips options={NOTIFY} isOn={(k) => to.includes(k)} onPick={(k) => setTo((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]))} />
       {entry && to.length > 0 && !note && <p style={{ fontSize: 12, color: "var(--red)", marginBottom: 8 }}>Choose a reason or type a memo so they know what it is about.</p>}
+      {note && (
+        <a className="btn btn-ghost btn-sm" style={{ marginBottom: 10, textDecoration: "none" }} target="_blank" rel="noreferrer"
+          href={`https://wa.me/?text=${encodeURIComponent([[job?.vehicle_reg, car].filter(Boolean).join(" · "), note].filter(Boolean).join("\n"))}`}>📲 Also send by WhatsApp (choose the contact there)</a>
+      )}
       <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
         <button className="btn btn-ghost" style={{ flex: 1 }} onClick={onClose}>Cancel</button>
         <button className="btn btn-primary" style={{ flex: 2 }} disabled={busy || !ready}
           onClick={async () => { setBusy(true); if (!(await onSave({ note, to, minutes: forgotten ? typedMin : null }))) setBusy(false); }}>
-          {busy ? "Saving…" : entry ? "⏸ Pause timer" : to.length ? "Save & notify" : "💾 Save memo"}
+          {busy ? "Saving…" : entry ? "⏸ Pause timer" : to.length ? (about ? "💬 Send message" : "Save & notify") : "💾 Save memo"}
         </button>
       </div>
     </Overlay>
   );
 }
 
-export function WorkTimerPage({ wsId, jobs = [], me, wsLocked, modelOf, onOpenJob, onSaveJob, onRefresh }) {
+export function WorkTimerPage({ wsId, jobs = [], wsVehicles = [], me, wsLocked, modelOf, onOpenJob, onSaveJob, onRefresh }) {
   const [entries, setEntries] = useState([]);
   const [state, setState] = useState("loading"); // loading | ok | missing | failed
   const [now, setNow] = useState(() => Date.now());
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
-  const [modal, setModal] = useState(null); // {type:"start"|"note", job, entry}
+  const [modal, setModal] = useState(null); // {type:"start"|"note", job, entry, about}
+
+  const [photos, setPhotos] = useState(null); // photos of one car, shown large
 
   const reload = useCallback(async () => {
     if (!wsId) return;
@@ -122,6 +134,9 @@ export function WorkTimerPage({ wsId, jobs = [], me, wsLocked, modelOf, onOpenJo
   if (!wsId || !me) return <div className="card" style={{ padding: 24, textAlign: "center", color: "var(--text3)" }}>Choose a workshop first to see its work timers.</div>;
   if (state === "missing") return <SetupNotice what="Work Timer" />;
 
+  const carOf = (job) => [job.vehicle_make, modelOf(job)].filter(Boolean).join(" ");
+  const vehById = Object.fromEntries(wsVehicles.map((v) => [v.id, v]));
+  const photosOf = (job) => { const v = vehById[job.workshop_vehicle_id]; return v ? [...new Set(PHOTO_FIELDS.map((f) => v[f]).filter(Boolean))] : []; };
   const byJob = {};
   entries.forEach((e) => { (byJob[e.job_id] ||= []).push(e); });
   const jobName = (id) => jobs.find((j) => j.id === id)?.vehicle_reg || "another car";
@@ -130,14 +145,16 @@ export function WorkTimerPage({ wsId, jobs = [], me, wsLocked, modelOf, onOpenJo
     .map((job) => {
       const list = byJob[job.id] || [];
       const run = list.filter((e) => !e.ended_at);
-      return { job, list, run, kind: run.length ? "working" : list.length ? "paused" : "new", last: list.find((e) => e.ended_at) };
+      return { job, list, run, kind: run.length ? "working" : list.length ? "paused" : "new", last: list.find((e) => e.ended_at), total: list.reduce((s, e) => s + (e.ended_at ? +e.minutes || 0 : runMin(e, now)), 0) };
     });
   const q = search.trim().toLowerCase();
   const order = { working: 0, paused: 1, new: 2 };
   const shown = rows
     .filter((r) => filter === "all" || r.kind === filter)
     .filter((r) => !q || [r.job.vehicle_reg, r.job.customer_name, r.job.vehicle_make, modelOf(r.job), r.job.assigned_to, ...r.list.map((e) => e.mechanic_name)].some((v) => String(v || "").toLowerCase().includes(q)))
-    .sort((a, b) => order[a.kind] - order[b.kind] || String(b.job.date_in || "").localeCompare(String(a.job.date_in || "")));
+    // Working first, then paused, then not started. Most time worked first; with no time yet, jobs marked In Progress first.
+    .sort((a, b) => order[a.kind] - order[b.kind] || Math.round(b.total) - Math.round(a.total)
+      || (b.job.status === "In Progress") - (a.job.status === "In Progress") || String(b.job.date_in || "").localeCompare(String(a.job.date_in || "")));
   const count = (k) => rows.filter((r) => r.kind === k).length;
   const names = [...new Set([...jobs.map((j) => j.assigned_to), ...entries.map((e) => e.mechanic_name)].filter(Boolean))];
 
@@ -186,16 +203,24 @@ export function WorkTimerPage({ wsId, jobs = [], me, wsLocked, modelOf, onOpenJo
       {state === "ok" && shown.length === 0 && <div className="card" style={{ padding: 24, textAlign: "center", color: "var(--text3)" }}>No jobs here.</div>}
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(min(100%,320px),1fr))", gap: 12 }}>
-        {state !== "loading" && shown.map(({ job, list, run, kind, last }) => {
-          const total = list.reduce((s, e) => s + (e.ended_at ? +e.minutes || 0 : runMin(e, now)), 0);
+        {state !== "loading" && shown.map(({ job, list, run, kind, last, total }) => {
+          const pics = photosOf(job);
           return (
             <div key={job.id} className="card" style={{ padding: 14, borderLeft: `3px solid ${TONE[kind][0]}` }}>
+              <div style={{ display: "flex", gap: 12 }}>
+              <button type="button" disabled={!pics.length} onClick={() => setPhotos(pics)} aria-label={pics.length ? `Photos of ${job.vehicle_reg || "this car"}` : "No photo"}
+                style={{ width: 96, height: 72, flexShrink: 0, padding: 0, border: "none", borderRadius: 8, overflow: "hidden", background: "var(--surface2)", cursor: pics.length ? "zoom-in" : "default", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 28 }}>
+                {pics.length ? <DriveImg key={pics[0]} url={pics[0]} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} /> : <span style={{ opacity: 0.4 }}>🚗</span>}
+              </button>
+              <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline" }}>
                 <b style={{ fontSize: 16, fontFamily: "DM Mono,monospace" }}>{job.vehicle_reg || "—"}</b>
                 <span style={{ fontSize: 12, fontWeight: 700, color: TONE[kind][0], whiteSpace: "nowrap" }}>{TONE[kind][1]}</span>
               </div>
-              <div style={{ fontSize: 13, color: "var(--text2)" }}>{[job.customer_name, [job.vehicle_make, modelOf(job)].filter(Boolean).join(" ")].filter(Boolean).join(" · ")}</div>
+              <div style={{ fontSize: 13, color: "var(--text2)" }}>{[job.customer_name, carOf(job)].filter(Boolean).join(" · ")}</div>
               {job.complaint && <div style={{ fontSize: 13, marginTop: 4, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{job.complaint}</div>}
+              </div>
+              </div>
 
               {run.map((e) => {
                 const min = runMin(e, now), forgot = min > FORGOTTEN_MIN;
@@ -212,8 +237,12 @@ export function WorkTimerPage({ wsId, jobs = [], me, wsLocked, modelOf, onOpenJo
                 );
               })}
               {kind === "paused" && last && (
-                <div style={{ fontSize: 12, color: "var(--text2)", marginTop: 8 }}>
-                  Last: {last.mechanic_name || "—"}, stopped {since(last.ended_at)}{last.note && last.note !== "manual" ? <b> · {last.note}</b> : ""}
+                <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10, padding: "8px 10px", borderRadius: 8, background: "var(--surface2)" }}>
+                  <div style={{ flex: 1, minWidth: 0, fontSize: 12, color: "var(--text2)" }}>
+                    {realNote(last) && <div style={{ fontSize: 13, fontWeight: 700, color: "var(--text)", overflowWrap: "anywhere" }}>{realNote(last)}</div>}
+                    {last.mechanic_name || "—"}, stopped {since(last.ended_at)}
+                  </div>
+                  {!wsLocked && realNote(last) && <button className="btn btn-ghost btn-sm" style={{ fontWeight: 700 }} onClick={() => setModal({ type: "note", job, about: realNote(last) })}>💬 Message</button>}
                 </div>
               )}
               {list.length > 0 && !run.some((e) => runMin(e, now) > FORGOTTEN_MIN) && <div style={{ fontSize: 12, color: "var(--text3)", marginTop: 6 }}>Total worked: <b>{fmtDur(total)}</b></div>}
@@ -229,7 +258,8 @@ export function WorkTimerPage({ wsId, jobs = [], me, wsLocked, modelOf, onOpenJo
       </div>
 
       {modal?.type === "start" && <StartModal job={modal.job} me={me} names={names} running={running} jobName={jobName} onSave={(name) => start(modal.job, name)} onClose={() => setModal(null)} />}
-      {modal?.type === "note" && <NoteModal job={modal.job} entry={modal.entry} now={now} onSave={(v) => save(modal.job, modal.entry, v)} onClose={() => setModal(null)} />}
+      {modal?.type === "note" && <NoteModal job={modal.job} car={carOf(modal.job)} entry={modal.entry} about={modal.about} now={now} onSave={(v) => save(modal.job, modal.entry, v)} onClose={() => setModal(null)} />}
+      {photos && <ImgLightbox urls={photos} onClose={() => setPhotos(null)} />}
     </div>
   );
 }

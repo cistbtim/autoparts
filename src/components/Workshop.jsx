@@ -31,6 +31,9 @@ import { HelpIcon } from "./HelpIcon.jsx";
 import { WsServiceRemindersPage, JobReminderCard } from "./ws/ServiceReminders.jsx";
 import { JobTimeProfitCard, WsPerformanceReport } from "./ws/TimeProfit.jsx";
 import { WorkTypeReport } from "./ws/WorkTypeReport.jsx";
+import { JobMessagesCard, JobControlStrip } from "./ws/JobMessages.jsx";
+import { QuoteInfoCheckModal } from "./ws/QuoteInfoCheck.jsx";
+import { checkQuoteInfo } from "../lib/quoteInfo.js";
 
 
 // ═══════════════════════════════════════════════════════════════
@@ -110,7 +113,7 @@ function quoteSync(q, items) {
 // Voice message toolbar button is hidden for now (feature kept intact) — set to true to bring it back.
 const SHOW_VOICE_BUTTON = false;
 
-export function WorkshopPage({jobs,jobsLoading=false,jobItems,invoices,quotes=[],parts=[],partFitments=[],vehicles=[],onRefreshVehicles,wsCustomers=[],wsVehicles=[],wsStock=[],wsServices=[],wsSuppliers=[],wsSupplierRequests=[],wsSupplierQuotes=[],wsSupplierInvoices=[],wsSupplierInvItems=[],wsSupplierPayments=[],wsSupplierReturns=[],wsDocs=[],settings,initialTab,ads=[],userCtx=null,onSaveJob,onDeleteJob,onMoveJob,onSaveItem,onDeleteItem,onSaveInvoice,onUpdateInvoice,onDeleteInvoice,onSaveQuote,onDeleteQuote,onConvertQuoteToInvoice,onSendQuoteForApproval,suppliers=[],onSaveWsCustomer,onDeleteWsCustomer,onSaveWsVehicle,onPatchWsVehicle,onDeleteWsVehicle,onSubmitBuyoutOffer,onConfirmBuyoutOffer,onSaveWsStock,onDeleteWsStock,onAdjustWsStock,onSaveWsService,onDeleteWsService,onSaveWsSupplier,onDeleteWsSupplier,onImportWsSuppliers,onApplySupplierPrice,onSaveWsSupplierRequest,onDeleteWsSupplierRequest,onSaveWsSupplierQuote,onSaveWsSupplierInvoice,onDeleteWsSupplierInvoice,onSaveWsSupplierPayment,onDeleteWsSupplierPayment,onSaveWsSupplierReturn,onSaveWsTransfer,onSaveWsDoc,onDeleteWsDoc,wsRole="main",wsId=null,wsProfiles=[],wsFriends=[],onAddWsFriend,onRemoveWsFriend,wsSqReplies=[],wsPurchaseOrders=[],wsPoItems=[],onGenerateWsQuoteLink,onSaveWsPurchaseOrder,onDeleteWsPurchaseOrder,onReceiveWsPurchaseOrder,wsLicenceRenewals=[],onSaveWsLicenceRenewal,onUpdateWsLicenceRenewal,wsBookings=[],onPatchWsBooking,onSaveWsBooking,onDeleteWsBooking,onRefreshBookings,onRefresh,onRefreshJobsBoard,onSubmitFeedback,wsProfile={},onSaveWsProfile,subActive=false,branches=[],onPlaceShopOrder,wsShopRequests=[],onSaveWsShopRequest,t,lang,wsLocked=false,wsDaysLeft=null,wsExpiresAt=null,wsSubStatus=null,onGoToReport,onGoBackFromReport,onGoToJobs,onGoToSpareShopTab,onEditPart,onDeletePart,onAddPart,role=null,actingAsWsId="",onSwitchActingAsWorkshop,onDeleteWorkshopAccount,users=[],initialJobFilter=null,onConsumeInitialJobFilter,onReturnToVehicle,headerBookInTrigger=0,onFitmentsRemoved,onGoToScrapMatch,scrapMatchJobId=null,onScrapMatchConsumed,onOpenJobFromMatch,initialOpenJobId=null,onOpenJobConsumed}) {
+export function WorkshopPage({jobs,jobsLoading=false,jobItems,invoices,quotes=[],parts=[],partFitments=[],vehicles=[],onRefreshVehicles,wsCustomers=[],wsVehicles=[],wsStock=[],wsServices=[],wsSuppliers=[],wsSupplierRequests=[],wsSupplierQuotes=[],wsSupplierInvoices=[],wsSupplierInvItems=[],wsSupplierPayments=[],wsSupplierReturns=[],wsDocs=[],settings,initialTab,ads=[],userCtx=null,onSaveJob,onDeleteJob,onMoveJob,onSaveItem,onDeleteItem,onSaveInvoice,onUpdateInvoice,onDeleteInvoice,onSaveQuote,onDeleteQuote,onConvertQuoteToInvoice,onSendQuoteForApproval,suppliers=[],onSaveWsCustomer,onDeleteWsCustomer,onSaveWsVehicle,onPatchWsVehicle,onDeleteWsVehicle,onSubmitBuyoutOffer,onConfirmBuyoutOffer,onSaveWsStock,onDeleteWsStock,onAdjustWsStock,onSaveWsService,onDeleteWsService,onSaveWsSupplier,onDeleteWsSupplier,onImportWsSuppliers,onApplySupplierPrice,onSaveWsSupplierRequest,onDeleteWsSupplierRequest,onSaveWsSupplierQuote,onSaveWsSupplierInvoice,onDeleteWsSupplierInvoice,onSaveWsSupplierPayment,onDeleteWsSupplierPayment,onSaveWsSupplierReturn,onSaveWsTransfer,onSaveWsDoc,onDeleteWsDoc,wsRole="main",wsController=false,wsMe=null,wsId=null,wsProfiles=[],wsFriends=[],onAddWsFriend,onRemoveWsFriend,wsSqReplies=[],wsPurchaseOrders=[],wsPoItems=[],onGenerateWsQuoteLink,onSaveWsPurchaseOrder,onDeleteWsPurchaseOrder,onReceiveWsPurchaseOrder,wsLicenceRenewals=[],onSaveWsLicenceRenewal,onUpdateWsLicenceRenewal,wsBookings=[],onPatchWsBooking,onSaveWsBooking,onDeleteWsBooking,onRefreshBookings,onRefresh,onRefreshJobsBoard,onSubmitFeedback,wsProfile={},onSaveWsProfile,subActive=false,branches=[],onPlaceShopOrder,wsShopRequests=[],onSaveWsShopRequest,t,lang,wsLocked=false,wsDaysLeft=null,wsExpiresAt=null,wsSubStatus=null,onGoToReport,onGoBackFromReport,onGoToJobs,onGoToSpareShopTab,onEditPart,onDeletePart,onAddPart,role=null,actingAsWsId="",onSwitchActingAsWorkshop,onDeleteWorkshopAccount,users=[],initialJobFilter=null,onConsumeInitialJobFilter,onReturnToVehicle,headerBookInTrigger=0,onFitmentsRemoved,onGoToScrapMatch,scrapMatchJobId=null,onScrapMatchConsumed,onOpenJobFromMatch,initialOpenJobId=null,onOpenJobConsumed}) {
   const [view,           setView]           = useState("list");
   const [activeJob,      setActiveJob]      = useState(null);
   const [editJob,        setEditJob]        = useState(null);
@@ -535,7 +538,7 @@ export function WorkshopPage({jobs,jobsLoading=false,jobItems,invoices,quotes=[]
         onPatchWsVehicle={onPatchWsVehicle}
         onSubmitBuyoutOffer={onSubmitBuyoutOffer}
         onConfirmBuyoutOffer={onConfirmBuyoutOffer}
-        wsRole={wsRole}
+        wsRole={wsRole} wsController={wsController} wsMe={wsMe}
         sqReplies={wsSqReplies.filter(r=>wsSupplierRequests.some(req=>req.id===r.request_id&&req.job_id===activeJob.id))}
         onGenerateWsQuoteLink={onGenerateWsQuoteLink}
         onSaveWsPurchaseOrder={onSaveWsPurchaseOrder}
@@ -854,6 +857,8 @@ Thank you!`):null;
         </div>
       </div>
 
+      {wsTab==="jobs"&&<JobControlStrip wsId={wsId} jobs={jobs} me={wsMe} today={todayYmd()}
+        onOpenJob={j=>{ setJobDetailTab("menu"); setActiveJob(j); setView("job"); }}/>}
       {wsTab==="jobs"&&(
           <div className="ws-toolbar" style={{display:"flex",gap:8,alignItems:"center",marginBottom:14,flexWrap:"wrap"}}>
             {!wsId&&wsProfiles.length>0&&(
@@ -1191,6 +1196,7 @@ Thank you!`):null;
           };
 
           const printJobSheet = (job) => {
+            const showMoney=wsRole!=="mechanic";
             const items=jobItems.filter(i=>i.job_id===job.id);
             const inv=jInv(job.id);
             const sub=items.reduce((s,i)=>s+(+i.total||0),0);
@@ -1216,8 +1222,8 @@ ${job.notes?`<tr><td><b>Note</b></td><td colspan="3">${job.notes}</td></tr>`:""}
 ${job.assigned_to?`<tr><td><b>Mechanic</b></td><td colspan="3">${job.assigned_to}</td></tr>`:""}
 ${job.due_date?`<tr><td><b>Due Date</b></td><td colspan="3">${job.due_date}</td></tr>`:""}
 </tbody></table>
-${items.length>0?`<h2>Items</h2><table><thead><tr><th>Description</th><th>Type</th><th class="right">Qty</th><th class="right">Unit</th><th class="right">Total</th></tr></thead><tbody>${items.map(it=>`<tr><td>${it.description||it.part_name||"—"}</td><td>${it.item_type||"part"}</td><td class="right">${it.qty}</td><td class="right">${it.unit_price||0}</td><td class="right"><b>${it.total||0}</b></td></tr>`).join("")}</tbody></table><div style="text-align:right;margin-top:8px;font-size:14px"><b>Total: ${C} ${sub.toLocaleString(undefined,{minimumFractionDigits:2})}</b></div>`:""}
-${inv?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>${C} ${(+inv.total||0).toLocaleString(undefined,{minimumFractionDigits:2})}</b></p>`:""}
+${items.length>0?`<h2>Items</h2><table><thead><tr><th>Description</th><th>Type</th><th class="right">Qty</th>${showMoney?`<th class="right">Unit</th><th class="right">Total</th>`:""}</tr></thead><tbody>${items.map(it=>`<tr><td>${it.description||it.part_name||"—"}</td><td>${it.item_type||"part"}</td><td class="right">${it.qty}</td>${showMoney?`<td class="right">${it.unit_price||0}</td><td class="right"><b>${it.total||0}</b></td>`:""}</tr>`).join("")}</tbody></table>${showMoney?`<div style="text-align:right;margin-top:8px;font-size:14px"><b>Total: ${C} ${sub.toLocaleString(undefined,{minimumFractionDigits:2})}</b></div>`:""}`:""}
+${inv&&showMoney?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>${C} ${(+inv.total||0).toLocaleString(undefined,{minimumFractionDigits:2})}</b></p>`:""}
 <div style="margin-top:24px;border-top:1px solid #ddd;padding-top:12px;display:grid;grid-template-columns:1fr 1fr;gap:16px">
   <div><div style="font-size:11px;color:#555;margin-bottom:24px">Customer Signature</div><div style="border-top:1px solid #999;width:180px"></div></div>
   <div><div style="font-size:11px;color:#555;margin-bottom:24px">Mechanic Signature</div><div style="border-top:1px solid #999;width:180px"></div></div>
@@ -1336,7 +1342,7 @@ ${inv?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>${C} ${(+inv
             const canUnflag = col.id==="problem";
             const canCancel   = col.id!=="paid"&&col.id!=="problem"&&col.id!=="cancelled";
             const canUncancel = col.id==="cancelled";
-            const canInvoice= col.id==="done";
+            const canInvoice= col.id==="done"&&wsRole!=="mechanic";
             const isDraggable = !wsLocked && DRAGGABLE_COLS.includes(col.id);
             const stuck = isStuck(job);
             const elapsed = timeAgo(job.updated_at);
@@ -5358,7 +5364,7 @@ export function decodeVin(vin) {
 // ═══════════════════════════════════════════════════════════════
 // WORKSHOP JOB DETAIL
 // ═══════════════════════════════════════════════════════════════
-function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[],onChecklistSaved,parts=[],partFitments=[],settings,vehicles=[],onRefreshVehicles,wsVehicles=[],wsCustomers=[],wsStock=[],wsServices=[],wsSuppliers=[],wsSupplierRequests=[],wsSupplierQuotes=[],wsPurchaseOrders=[],onSaveWsSupplierRequest,onDeleteWsSupplierRequest,onSaveWsSupplierQuote,onSaveWsStock,onSaveWsService,onDeleteWsService,onSaveWsSupplier,onApplySupplierPrice,onBack,onSaveJob,onDeleteJob,onMoveJob,onSaveItem,onDeleteItem,onSaveInvoice,onUpdateInvoice,onDeleteInvoice,onSaveQuote,onDeleteQuote,onConvertQuoteToInvoice,onSendQuoteForApproval,onSaveWsVehicle,onPatchWsVehicle,onSubmitBuyoutOffer,onConfirmBuyoutOffer,wsRole="main",sqReplies=[],onGenerateWsQuoteLink,onSaveWsPurchaseOrder,onViewPurchaseOrders,onViewPO,onSaveWsLicenceRenewal,wsLicenceRenewals=[],onUpdateWsLicenceRenewal,onGoToStock,onGoToSpareShop,wsId=null,wsProfile={},onSaveWsProfile,wsProfiles=[],wsFriends=[],onAddWsFriend,onRemoveWsFriend,mainBranchId=null,branches=[],wsShopRequests=[],onSaveWsShopRequest,sourceBooking=null,onPatchWsBooking,onSaveWsBooking,initialTab="car",onRefresh,wsLocked=false,userCtx=null,onOpenJob,openSupplierSend=false,t}) {
+function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[],onChecklistSaved,parts=[],partFitments=[],settings,vehicles=[],onRefreshVehicles,wsVehicles=[],wsCustomers=[],wsStock=[],wsServices=[],wsSuppliers=[],wsSupplierRequests=[],wsSupplierQuotes=[],wsPurchaseOrders=[],onSaveWsSupplierRequest,onDeleteWsSupplierRequest,onSaveWsSupplierQuote,onSaveWsStock,onSaveWsService,onDeleteWsService,onSaveWsSupplier,onApplySupplierPrice,onBack,onSaveJob,onDeleteJob,onMoveJob,onSaveItem,onDeleteItem,onSaveInvoice,onUpdateInvoice,onDeleteInvoice,onSaveQuote,onDeleteQuote,onConvertQuoteToInvoice,onSendQuoteForApproval,onSaveWsVehicle,onPatchWsVehicle,onSubmitBuyoutOffer,onConfirmBuyoutOffer,wsRole="main",wsController=false,wsMe=null,sqReplies=[],onGenerateWsQuoteLink,onSaveWsPurchaseOrder,onViewPurchaseOrders,onViewPO,onSaveWsLicenceRenewal,wsLicenceRenewals=[],onUpdateWsLicenceRenewal,onGoToStock,onGoToSpareShop,wsId=null,wsProfile={},onSaveWsProfile,wsProfiles=[],wsFriends=[],onAddWsFriend,onRemoveWsFriend,mainBranchId=null,branches=[],wsShopRequests=[],onSaveWsShopRequest,sourceBooking=null,onPatchWsBooking,onSaveWsBooking,initialTab="car",onRefresh,wsLocked=false,userCtx=null,onOpenJob,openSupplierSend=false,t}) {
   const [msgOpen,setMsgOpen]=useState(false); // customer-message draft window
   // Local currency formatter using the workshop's own settings currency
   const _wsC = curSym(settings.currency||getSettings().currency);
@@ -5902,6 +5908,14 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
   const [viewPick,        setViewPick]        = useState(null);
   const [pickView,        setPickView]        = useState(()=>{try{return {...DEFAULT_QUOTE_VIEW,...JSON.parse(localStorage.getItem("ws_quote_view")||"{}")};}catch{return {...DEFAULT_QUOTE_VIEW};}});
   const askQuoteView = cb => setViewPick(()=>cb);
+  // Sending to the customer first checks that the needed details are filled in
+  const [infoCheck, setInfoCheck] = useState(null); // {quote, items, next}
+  const askSendQuote = cb => {
+    const q = quote;
+    const sel = (()=>{ try{ const ids=new Set(JSON.parse(q.selected_item_ids)); const f=items.filter(i=>ids.has(i.id)); return f.length>0?f:items; }catch{ return items; } })();
+    if(checkQuoteInfo({job,quote:q,items:sel,today:todayYmd()}).required.length===0){ askQuoteView(cb); return; }
+    setInfoCheck({quote:q,items:sel,next:cb});
+  };
   const [approvalView,    setApprovalView]    = useState(null);
   const [viewGroup,       setViewGroup]       = useState(null);    // list view: show only this work group ("" = ungrouped)   // list view: hide unticked rows
   // Re-sync on reload, job switch, or after the quote is saved (component instance is reused, no remount)
@@ -6927,7 +6941,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
           {key:"Payment Received",label:"💚 "+(t.wsStPaid||"Paid"),                color:"#10b981", bg:"rgba(16,185,129,.18)",  mechanic:false, derived:true},
         ];
         const activeKey = isPaid?"Payment Received":isInvoiced?"Invoiced":job.status;
-        const visibleStages = wsRole==="mechanic" ? STAGES.filter(s=>s.mechanic) : STAGES;
+        const visibleStages = wsRole==="mechanic"&&!wsController ? STAGES.filter(s=>s.mechanic) : STAGES;
         const phone=job.customer_phone||"";
         const showWa=(job.status==="Done"||job.status==="Delivered")&&phone;
         return (
@@ -7353,6 +7367,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
                     <HelpIcon topic="match-vehicle" style={{position:"absolute",top:8,right:10}}/></div>
               )}
               <JobTimeProfitCard job={job} items={items} wsId={wsId||job.workshop_id} wsRole={wsRole} userName={userCtx?.name||""} wsLocked={wsLocked}/>
+              <JobMessagesCard job={job} wsId={wsId||job.workshop_id} me={wsMe}/>
               {wsRole!=="mechanic"&&<JobReminderCard job={job} wsId={wsId||job.workshop_id} wsLocked={wsLocked}/>}
             </div>
           );
@@ -9754,6 +9769,12 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
               <span>Invoice <strong>{invoice.id}</strong> already exists for this job — status: <strong>{invoice.status}</strong>.</span>
             </div>
           )}
+          {infoCheck&&(
+            <QuoteInfoCheckModal job={job} quote={infoCheck.quote} items={infoCheck.items} today={todayYmd()} locked={wsLocked}
+              onSaveJob={onSaveJob}
+              onSendAnyway={()=>{ const cb=infoCheck.next; setInfoCheck(null); askQuoteView(cb); }}
+              onClose={()=>setInfoCheck(null)}/>
+          )}
           {viewPick&&(
             <Overlay onClose={()=>setViewPick(null)}>
               <div style={{maxWidth:420,width:"100%"}}>
@@ -9792,7 +9813,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
             {/* Send Customer Quotation — prominent green button */}
             {(quote.quote_phone||job.customer_phone||quote.quote_email||job.customer_email)&&quote.status!=="converted"&&(
               <button className="btn btn-sm" style={{background:"#0f766e",color:"#fff",border:"none",fontWeight:700,flex:1,minWidth:160}}
-                onClick={()=>askQuoteView(view=>{
+                onClick={()=>askSendQuote(view=>{
                   const phone=quote.quote_phone||job.customer_phone||"";
                   const email=quote.quote_email||job.customer_email||"";
                   const name=quote.quote_customer||job.customer_name||"";
@@ -9819,12 +9840,12 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
             )}
             {quote.status!=="converted"&&onSendQuoteForApproval&&(
               <button className="btn btn-sm" style={{background:"rgba(37,211,102,.12)",color:"#25D366",border:"1px solid rgba(37,211,102,.3)"}}
-                onClick={()=>askQuoteView(view=>{setApprovalView(view);setApprovalModal(true);})}>
+                onClick={()=>askSendQuote(view=>{setApprovalView(view);setApprovalModal(true);})}>
                 🔗 {t.wsqtSendApproval}
               </button>
             )}
             {(quote.quote_phone||job.customer_phone)&&(
-              <button className="btn btn-ghost btn-sm" style={{color:"#25D366"}} onClick={()=>askQuoteView(view=>{
+              <button className="btn btn-ghost btn-sm" style={{color:"#25D366"}} onClick={()=>askSendQuote(view=>{
                 const phone=quote.quote_phone||job.customer_phone||"";
                 const name=quote.quote_customer||job.customer_name||"";
                 const C=curSym(settings.currency||getSettings().currency);
@@ -9840,7 +9861,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
               })}>💬 WA</button>
             )}
             {(quote.quote_email||job.customer_email)&&(
-              <button className="btn btn-ghost btn-sm" style={{color:"var(--blue)"}} onClick={()=>askQuoteView(view=>{
+              <button className="btn btn-ghost btn-sm" style={{color:"var(--blue)"}} onClick={()=>askSendQuote(view=>{
                 const email=quote.quote_email||job.customer_email||"";
                 const name=quote.quote_customer||job.customer_name||"";
                 const C=curSym(settings.currency||getSettings().currency);

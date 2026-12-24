@@ -124,7 +124,7 @@ Authentication is entirely client-side — credentials are fetched from Supabase
 | `workshop` | Workshop module, scoped to their `workshop_id` |
 | `demo` | Read-only demo, writes blocked |
 
-Workshop sub-users live in `workshop_users` table with `ws_role`: `main` | `manager` | `mechanic`. On login they are merged into the parent `users` record with `wsRole` injected.
+Workshop sub-users live in `workshop_users` table with `ws_role`: `main` | `manager` | `controller` | `mechanic`. A `controller` (job progress + job messages, no prices) is treated as `mechanic` everywhere (`wsRole`), and `wsController` opens the extras. On login they are merged into the parent `users` record with `wsRole` injected.
 
 All workshop data is filtered by `workshop_id=eq.${wsId}`.
 

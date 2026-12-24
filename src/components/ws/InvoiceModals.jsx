@@ -3,6 +3,7 @@ import { getSettings, curSym } from "../../lib/settings.js";
 import { fmtAmt } from "../../lib/helpers.js";
 import { Overlay, MHead, FL, FG, FD } from "../shared.jsx";
 import { printWorkshopQuote } from "./Print.jsx";
+import { QuoteInfoNotice } from "./QuoteInfoCheck.jsx";
 
 function safeParse(s,fallback){ try{ return JSON.parse(s||"[]"); }catch{ return fallback; } }
 
@@ -105,6 +106,7 @@ export function WsQuoteModal({job,items,existing,settings,vehicles=[],parts=[],w
   return (
     <Overlay onClose={onClose} wide>
       <MHead title={existing?"✏️ Edit Quotation":"📝 Create Quotation"} onClose={onClose}/>
+      <QuoteInfoNotice job={job} quote={f} items={selItems} today={new Date().toLocaleDateString("en-CA")}/>
 
       {/* Customer */}
       <div className="card" style={{padding:14,marginBottom:14,background:"var(--surface2)"}}>

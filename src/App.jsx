@@ -241,7 +241,12 @@ export default function App() {
 function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null}) {
   setCurrentLang(lang); // sync for tSt
   const role = user.role;
-  const wsRole = user.wsRole || "main"; // workshop sub-role: "main" | "manager" | "mechanic"
+  const wsSubRole = user.wsRole || "main"; // workshop sub-role: "main" | "manager" | "controller" | "mechanic"
+  // A job controller runs job progress but never sees money, so everywhere else in the app
+  // they count as "mechanic" (every price/invoice screen is already closed to that role)
+  // and wsController opens the few extra things they may do.
+  const wsController = role==="workshop" && wsSubRole==="controller";
+  const wsRole = wsController ? "mechanic" : wsSubRole;
   // Admin "acting as" a workshop — lets admin assist a workshop (fix data, create jobs, etc.)
   // as that workshop's main user, without a separate login. Persisted so a page refresh
   // doesn't drop back to the aggregate all-workshops view mid-task.
@@ -2106,6 +2111,9 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
         is_cancelled:d.is_cancelled||false,
         cancelled_prev_status:str(d.cancelled_prev_status),
         notes:str(d.notes),
+        // Left out when the caller didn't pass them, so other forms never clear them
+        assigned_to:d.assigned_to===undefined?undefined:str(d.assigned_to),
+        due_date:d.due_date===undefined?undefined:str(d.due_date),
       };
       let savedId=d.id;
       if(d.id){ chk(await api.patch("workshop_jobs","id",d.id,jobRow),"Update job"); }
@@ -2163,6 +2171,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
   };
   const deleteWorkshopJob=async(id)=>{
     await api.delete("workshop_jobs","id",id);
+    await api.delete("workshop_job_messages","job_id",id).catch(()=>{});
     await refreshTables("workshop_jobs","workshop_job_items"); showToast("Deleted","err");
   };
   const moveWorkshopJob=async(jobId,targetWsId)=>{
@@ -2217,6 +2226,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
     // Move quote(s) for this job
     const jobQuotes=workshopQuotes.filter(q=>q.job_id===jobId);
     for(const q of jobQuotes) await api.patch("workshop_quotes","id",q.id,{workshop_id:tid});
+    await api.patch("workshop_job_messages","job_id",jobId,{workshop_id:tid}).catch(()=>{});
     await refreshTables("workshop_jobs","workshop_job_items","workshop_invoices","workshop_quotes","workshop_customers","workshop_vehicles");
     showToast(`Job moved to workshop ${tid}`);
   };
@@ -3208,7 +3218,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
     "workshop_documents","workshop_users","workshop_bookings","ws_supplier_requests","ws_supplier_quotes",
     "ws_supplier_invoices","ws_supplier_invoice_items","ws_supplier_payments","ws_supplier_returns",
     "ws_purchase_orders","ws_po_items","ws_licence_renewals","ws_sq_replies","ws_shop_requests",
-    "branch_stock_requests"];
+    "branch_stock_requests","workshop_job_messages"];
   const deleteWorkshopAccount=async(targetWsId)=>{
     await Promise.all(WORKSHOP_SCOPED_TABLES.map(t=>api.delete(t,"workshop_id",targetWsId).catch(()=>{})));
     await api.delete("workshop_profiles","id",targetWsId).catch(()=>{});
@@ -6155,7 +6165,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
                 <div style={{width:38,height:38,borderRadius:"50%",background:ROLES[role]?.bg,border:`2px solid ${ROLES[role]?.color}55`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:17,flexShrink:0}}>{ROLES[role]?.icon}</div>
                 <div style={{flex:1}}>
                   <div style={{fontSize:13,fontWeight:700,color:"var(--text)"}}>{user.name||user.username}</div>
-                  <span className="badge" style={{background:ROLES[role]?.bg,color:ROLES[role]?.color,fontSize:10,padding:"1px 8px"}}>{wsRole}</span>
+                  <span className="badge" style={{background:ROLES[role]?.bg,color:ROLES[role]?.color,fontSize:10,padding:"1px 8px"}}>{wsController?"job controller":wsRole}</span>
                   {user.spare_shop_name&&<div style={{fontSize:11,color:"rgba(37,99,235,.8)",marginTop:3,display:"flex",alignItems:"center",gap:4}}>🏪 {user.spare_shop_name} <span style={{fontSize:10}}>🔒</span></div>}
                 </div>
                 <div style={{display:"flex",gap:4,flexWrap:"wrap"}}>
@@ -9281,6 +9291,8 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
             onSaveWsDoc={saveWsDocument}
             onDeleteWsDoc={deleteWsDocument}
             wsRole={wsRole}
+            wsController={wsController}
+            wsMe={{name:user.name||user.wsUsername||user.username||"Staff",role:wsSubRole}}
             wsId={wsId}
             role={role}
             actingAsWsId={adminActingAsWsId}

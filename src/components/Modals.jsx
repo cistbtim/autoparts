@@ -112,9 +112,11 @@ export function WorkshopProfilePage({profile,onSave,wsRole="main",wsId,branches=
       if(userForm.id){
         const upd={username:userForm.username,name:userForm.name||"",ws_role:userForm.ws_role,is_active:userForm.is_active};
         if(userForm.password) upd.password=userForm.password;
-        await api.patch("workshop_users","id",userForm.id,upd);
+        const r=await api.patch("workshop_users","id",userForm.id,upd);
+        if(r&&!Array.isArray(r)&&r.message) throw new Error(r.message);
       } else {
-        await api.insert("workshop_users",{workshop_id:wsId,username:userForm.username,password:userForm.password,name:userForm.name||"",ws_role:userForm.ws_role,is_active:true});
+        const r=await api.insert("workshop_users",{workshop_id:wsId,username:userForm.username,password:userForm.password,name:userForm.name||"",ws_role:userForm.ws_role,is_active:true});
+        if(r&&!Array.isArray(r)&&r.message) throw new Error(r.message);
       }
       await loadWsUsers();
       setUserForm(null);
@@ -189,11 +191,11 @@ export function WorkshopProfilePage({profile,onSave,wsRole="main",wsId,branches=
                 <div style={{fontSize:12,color:"var(--text3)"}}>@{u.username}</div>
               </div>
               <span className="badge" style={{
-                background:u.ws_role==="manager"?"rgba(139,92,246,.12)":u.ws_role==="mechanic"?"rgba(96,165,250,.12)":"rgba(255,122,46,.12)",
-                color:u.ws_role==="manager"?"#8b5cf6":u.ws_role==="mechanic"?"var(--blue)":"#ff7a2e",
+                background:u.ws_role==="controller"?"rgba(52,211,153,.12)":u.ws_role==="manager"?"rgba(139,92,246,.12)":u.ws_role==="mechanic"?"rgba(96,165,250,.12)":"rgba(255,122,46,.12)",
+                color:u.ws_role==="controller"?"var(--green)":u.ws_role==="manager"?"#8b5cf6":u.ws_role==="mechanic"?"var(--blue)":"#ff7a2e",
                 fontSize:12
               }}>
-                {u.ws_role==="manager"?"👔 Manager":u.ws_role==="mechanic"?"🔧 Mechanic":"👑 Main"}
+                {u.ws_role==="controller"?"📋 Job controller":u.ws_role==="manager"?"👔 Manager":u.ws_role==="mechanic"?"🔧 Mechanic":"👑 Main"}
               </span>
               <span style={{fontSize:11,padding:"2px 8px",borderRadius:5,
                 background:u.is_active?"rgba(52,211,153,.12)":"rgba(248,113,113,.12)",
@@ -217,6 +219,7 @@ export function WorkshopProfilePage({profile,onSave,wsRole="main",wsId,branches=
                   <FL label="Role *"/>
                   <select className="inp" value={userForm.ws_role} onChange={e=>setUserForm(p=>({...p,ws_role:e.target.value}))}>
                     <option value="mechanic">🔧 Mechanic (jobs + checklist only)</option>
+                    <option value="controller">📋 Job controller (job progress + messages, no prices)</option>
                     <option value="manager">👔 Manager (full workshop access)</option>
                   </select>
                 </div>

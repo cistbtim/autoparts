@@ -32,6 +32,7 @@ import { WsServiceRemindersPage, JobReminderCard } from "./ws/ServiceReminders.j
 import { JobTimeProfitCard, WsPerformanceReport } from "./ws/TimeProfit.jsx";
 import { WorkTypeReport } from "./ws/WorkTypeReport.jsx";
 import { JobMessagesCard, JobControlStrip } from "./ws/JobMessages.jsx";
+import { useMileageCheck } from "./ws/MileageCheck.jsx";
 import { WorkTimerPage } from "./ws/WorkTimer.jsx";
 import { QuoteInfoCheckModal } from "./ws/QuoteInfoCheck.jsx";
 import { checkQuoteInfo } from "../lib/quoteInfo.js";
@@ -269,6 +270,7 @@ export function WorkshopPage({jobs,jobsLoading=false,jobItems,invoices,quotes=[]
   const [jobDetailTab,    setJobDetailTab]    = useState("menu");
   const [kanbanInvJob,    setKanbanInvJob]    = useState(null);
   const [kanbanInvOpen,   setKanbanInvOpen]   = useState(false);
+  const [needKm, kmModal] = useMileageCheck({jobs,locked:wsLocked,onSaveJob});
   const kanbanInvPanelRef = useRef(null);
   const [kanbanPayJob,    setKanbanPayJob]    = useState(null);
   const [dragOverColId,   setDragOverColId]   = useState(null);
@@ -528,7 +530,7 @@ export function WorkshopPage({jobs,jobsLoading=false,jobItems,invoices,quotes=[]
         onSaveWsSupplier={onSaveWsSupplier}
         onApplySupplierPrice={onApplySupplierPrice}
         onBack={()=>{ setView("list"); setActiveJob(null); setWsTab(p=>p==="wstimer"?p:"jobs"); }}
-        onSaveJob={async(d,onProgress)=>{ await onSaveJob(d,onProgress); setActiveJob({...activeJob,...d}); }}
+        onSaveJob={async(d,onProgress)=>{ const savedId=await onSaveJob(d,onProgress); setActiveJob({...activeJob,...d}); return savedId; }}
         onDeleteJob={async()=>{ await onDeleteJob(activeJob.id); setView("list"); setActiveJob(null); }}
         onMoveJob={async(targetWsId)=>{ await onMoveJob(activeJob.id,targetWsId); setView("list"); setActiveJob(null); }}
         onSaveItem={onSaveItem} onDeleteItem={onDeleteItem}
@@ -1863,7 +1865,7 @@ ${inv&&showMoney?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>$
                 </div>
                 {/* Create Invoice button */}
                 <button className="btn btn-primary" style={{fontSize:15,padding:"11px 32px"}}
-                  onClick={()=>setKanbanInvOpen(true)}>
+                  onClick={()=>needKm(kanbanInvJob,"invoice",j=>{setKanbanInvJob(j);setKanbanInvOpen(true);})}>
                   ✅ Create Invoice
                 </button>
               </div>
@@ -1916,7 +1918,7 @@ ${inv&&showMoney?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>$
                               <div style={{display:"flex",gap:4,flexWrap:"wrap"}}>
                                 {j&&<button className="btn btn-ghost btn-xs" onClick={()=>{setActiveJob(j);setView("job");}}>Open Job</button>}
                                 {j&&q.status==="accepted"&&!invoices.find(i=>i.job_id===q.job_id)&&(
-                                  <button className="btn btn-primary btn-xs" onClick={()=>{const its=jobItems.filter(i=>i.job_id===q.job_id);const sub=its.reduce((s,i)=>s+(+i.total||0),0);const tx=settings.vat_number?sub*(settings.tax_rate||0)/100:0;setQInvModal({job:j,items:its,quote:q,subtotal:sub,tax:tx,total:sub+tx});}}>🧾 Invoice</button>
+                                  <button className="btn btn-primary btn-xs" onClick={()=>{const its=jobItems.filter(i=>i.job_id===q.job_id);const sub=its.reduce((s,i)=>s+(+i.total||0),0);const tx=settings.vat_number?sub*(settings.tax_rate||0)/100:0;needKm(j,"invoice",kj=>setQInvModal({job:kj,items:its,quote:q,subtotal:sub,tax:tx,total:sub+tx}));}}>🧾 Invoice</button>
                                 )}
                                 {j&&<button className="btn btn-ghost btn-xs" onClick={()=>{const vp=wsVehicles.find(x=>x.id===j.workshop_vehicle_id);printWorkshopQuote(j,jobItems.filter(i=>i.job_id===j.id),q,settings,{front:vp?.photo_front||"",frontLeft:vp?.photo_front_left||"",frontRight:vp?.photo_front_right||"",left:vp?.photo_left||"",right:vp?.photo_right||"",rear:vp?.photo_rear||"",rearLeft:vp?.photo_rear_left||"",rearRight:vp?.photo_rear_right||"",side:vp?.photo_side||""},false,vehicles,parts);}}>🖨️</button>}
                               </div>
@@ -1960,7 +1962,7 @@ ${inv&&showMoney?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>$
                         <div style={{display:"flex",gap:8,padding:"8px 12px 10px",borderTop:"1px solid var(--border2)"}}>
                           {j&&<button className="btn btn-ghost btn-sm" style={{flex:1}} onClick={()=>{setActiveJob(j);setView("job");}}>🔧 Open Job</button>}
                           {j&&q.status==="accepted"&&!invoices.find(i=>i.job_id===q.job_id)&&(
-                            <button className="btn btn-primary btn-sm" style={{flex:1}} onClick={()=>{const its=jobItems.filter(i=>i.job_id===q.job_id);const sub=its.reduce((s,i)=>s+(+i.total||0),0);const tx=settings.vat_number?sub*(settings.tax_rate||0)/100:0;setQInvModal({job:j,items:its,quote:q,subtotal:sub,tax:tx,total:sub+tx});}}>🧾 Invoice</button>
+                            <button className="btn btn-primary btn-sm" style={{flex:1}} onClick={()=>{const its=jobItems.filter(i=>i.job_id===q.job_id);const sub=its.reduce((s,i)=>s+(+i.total||0),0);const tx=settings.vat_number?sub*(settings.tax_rate||0)/100:0;needKm(j,"invoice",kj=>setQInvModal({job:kj,items:its,quote:q,subtotal:sub,tax:tx,total:sub+tx}));}}>🧾 Invoice</button>
                           )}
                           {j&&<button className="btn btn-ghost btn-sm" onClick={()=>{const vp=wsVehicles.find(x=>x.id===j.workshop_vehicle_id);printWorkshopQuote(j,jobItems.filter(i=>i.job_id===j.id),q,settings,{front:vp?.photo_front||"",frontLeft:vp?.photo_front_left||"",frontRight:vp?.photo_front_right||"",left:vp?.photo_left||"",right:vp?.photo_right||"",rear:vp?.photo_rear||"",rearLeft:vp?.photo_rear_left||"",rearRight:vp?.photo_rear_right||"",side:vp?.photo_side||""},false,vehicles,parts);}}>🖨️</button>}
                         </div>
@@ -3106,6 +3108,7 @@ ${inv&&showMoney?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>$
           onClose={()=>setEditJob(null)} t={t}/>
       )}
 
+      {kmModal}
       {/* ── Kanban: create invoice modal ── */}
       {kanbanInvOpen&&kanbanInvJob&&(()=>{
         const kItems = jobItems.filter(i=>i.job_id===kanbanInvJob.id);
@@ -5920,6 +5923,10 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
   const askQuoteView = cb => setViewPick(()=>cb);
   // Sending to the customer first checks that the needed details are filled in
   const [infoCheck, setInfoCheck] = useState(null); // {quote, items, next}
+  // Photos, quotes and invoices first ask for the current mileage when it is missing or not believable
+  const [needKm, kmModal] = useMileageCheck({jobs,locked:wsLocked,onSaveJob});
+  const startQuote = isNew => needKm(job,"quote",()=>{ setCreatingNewQuote(isNew); setQuoteModal(true); });
+  const startInvoice = src => needKm(job,"invoice",()=>{ if(src) setQuoteSrcForInv(src); setCreatingInv(true); });
   const askSendQuote = cb => {
     const q = quote;
     const sel = (()=>{ try{ const ids=new Set(JSON.parse(q.selected_item_ids)); const f=items.filter(i=>ids.has(i.id)); return f.length>0?f:items; }catch{ return items; } })();
@@ -7261,12 +7268,12 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
         ];
         const CHAPTERS = [
           {id:"ch_car",  icon:"car", label:t.wsChCar||"Car",        color:"#2563eb", tabs:["car"],          onClick:()=>setCarPopup(true)},
-          {id:"ch_docs", icon:"camera", label:t.wsChDocs||"Photo & Doc", color:"#7c3aed", tabs:["photos","docs"],onClick:()=>{setDocsPopup(true);setDocsPopupTab("photos");}},
+          {id:"ch_docs", icon:"camera", label:t.wsChDocs||"Photo & Doc", color:"#7c3aed", tabs:["photos","docs"],onClick:()=>needKm(job,"photos",()=>{setDocsPopup(true);setDocsPopupTab("photos");})},
           // Send this job card (details, photos, inspection, price form) to a mechanic or painter by WhatsApp
           {id:"ch_send", icon:"send", label:"Send Job Card", color:"#16a34a", tabs:[], badge:wsRole!=="mechanic"?(replies.length>0?`${replies.length} ${replies.length===1?"reply":"replies"}`:sends.length>0?`Sent to ${new Set(sends.map(x=>(x.name||"").trim().toLowerCase())).size}`:null):null, onClick:openSendMech},
           ...(wsRole!=="mechanic"?[
-            {id:"ch_partsq",icon:"clipboard", label:"Parts Quotation",         color:"#0f766e", tabs:[],              onClick:()=>{ setQuotePopupQuoteOnly(true);  setQuotePopup(true); setQuotePopupTab("quote"); }},
-            {id:"ch_bill",icon:"file", label:t.wsChBill||"Quote & Invoice",  color:"#ea580c", tabs:["quote","invoice"],onClick:()=>{ setQuotePopupQuoteOnly(false); setQuotePopup(true); setQuotePopupTab(invoice?"invoice":"quote"); }},
+            {id:"ch_partsq",icon:"clipboard", label:"Parts Quotation",         color:"#0f766e", tabs:[],              onClick:()=>needKm(invoice?null:job,"quote",()=>{ setQuotePopupQuoteOnly(true);  setQuotePopup(true); setQuotePopupTab("quote"); })},
+            {id:"ch_bill",icon:"file", label:t.wsChBill||"Quote & Invoice",  color:"#ea580c", tabs:["quote","invoice"],onClick:()=>needKm(invoice?null:job,"quote",()=>{ setQuotePopupQuoteOnly(false); setQuotePopup(true); setQuotePopupTab(invoice?"invoice":"quote"); })},
             {id:"ch_pay", icon:"card", label:t.wsChPay||"Payment",     color:"#059669", tabs:["payment"],      onClick:()=>setPayPopup(true)},
           ]:[
             // Mechanics can't open "Parts Quotation" (it's inside the money-gated
@@ -7545,7 +7552,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
             <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:10}}>
               <div style={{fontSize:11,color:"var(--text2)",fontWeight:700,textTransform:"uppercase",letterSpacing:".06em"}}>📸 {t.wsProfilePhotos||"Profile Photos"}</div>
               {vehicleRecord&&(
-                <button onClick={()=>setEditPhotos(p=>!p)} style={{
+                <button onClick={()=>editPhotos?setEditPhotos(false):needKm(job,"photos",()=>setEditPhotos(true))} style={{
                   fontSize:12,padding:"7px 16px",border:"none",borderRadius:10,cursor:"pointer",fontWeight:700,
                   background:editPhotos?"linear-gradient(135deg,#059669,#34d399)":"linear-gradient(135deg,#7c3aed,#db2777)",
                   color:"#fff",
@@ -7581,7 +7588,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
                       <div style={{position:"absolute",bottom:0,left:0,right:0,background:"linear-gradient(transparent,rgba(0,0,0,.6))",color:"#fff",textAlign:"center",fontSize:10,padding:"10px 0 4px",fontWeight:700,letterSpacing:".04em"}}>{label}</div>
                     </div>
                   ):(
-                    <div key={label} onClick={vehicleRecord?()=>setEditPhotos(true):undefined}
+                    <div key={label} onClick={vehicleRecord?()=>needKm(job,"photos",()=>setEditPhotos(true)):undefined}
                       style={{aspectRatio:"4/3",borderRadius:10,border:"2px dashed var(--border2)",background:"var(--surface)",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:4,cursor:vehicleRecord?"pointer":"default",opacity:.7}}>
                       <span style={{fontSize:22}}>📷</span>
                       <span style={{fontSize:10,color:"var(--text3)",fontWeight:600}}>{label}</span>
@@ -7917,7 +7924,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
                             </button>
                           ))}
                         </div>
-                        <button onClick={()=>clCamRefs.current[item.key]?.click()} title="Add photo"
+                        <button onClick={()=>needKm(job,"photos",()=>clCamRefs.current[item.key]?.click())} title="Add photo"
                           style={{fontSize:11,padding:"3px 8px",borderRadius:5,cursor:"pointer",whiteSpace:"nowrap",
                             background:photos.length?"rgba(96,165,250,.15)":"transparent",
                             color:photos.length?"var(--blue)":"var(--text3)",
@@ -9658,7 +9665,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
                 📝 Quote {qi+1} · {q.status.charAt(0).toUpperCase()+q.status.slice(1)}
               </button>
             ))}
-            {!wsLocked&&<button onClick={()=>{setCreatingNewQuote(true);setQuoteModal(true);}}
+            {!wsLocked&&<button onClick={()=>startQuote(true)}
               style={{fontSize:11,fontWeight:700,padding:"5px 10px",borderRadius:8,cursor:"pointer",border:"1px dashed var(--border)",background:"transparent",color:"var(--text3)"}}>
               + New Quote
             </button>}
@@ -9767,7 +9774,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
                   {sent&&sy.changed&&<strong>The customer may already have the old version — update and resend.</strong>}
                 </div>
                 {!wsLocked&&quote.status!=="converted"&&(
-                  <button className="btn btn-ghost btn-xs" style={{marginTop:6}} onClick={()=>{setCreatingNewQuote(false);setQuoteModal(true);}}>✏️ Review &amp; update quotation</button>
+                  <button className="btn btn-ghost btn-xs" style={{marginTop:6}} onClick={()=>startQuote(false)}>✏️ Review &amp; update quotation</button>
                 )}
               </div>
             );
@@ -9907,13 +9914,13 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
               <button className="btn btn-success btn-xs" onClick={()=>setDepositModal(true)} title="Customer already paid a deposit for this job">💰 Record deposit</button>
             )}
             {!wsLocked&&quote.status!=="converted"&&(
-              <button className="btn btn-ghost btn-xs" onClick={()=>{setCreatingNewQuote(false);setQuoteModal(true);}}>✏️ Edit</button>
+              <button className="btn btn-ghost btn-xs" onClick={()=>startQuote(false)}>✏️ Edit</button>
             )}
             {!wsLocked&&quotes.length===1&&(
-              <button className="btn btn-ghost btn-xs" onClick={()=>{setCreatingNewQuote(true);setQuoteModal(true);}}>➕ New Quote</button>
+              <button className="btn btn-ghost btn-xs" onClick={()=>startQuote(true)}>➕ New Quote</button>
             )}
             {!wsLocked&&!invoice&&quote.status==="accepted"&&(
-              <button className="btn btn-primary btn-sm" onClick={()=>{ setQuoteSrcForInv(quote); setCreatingInv(true); }}>🧾 {t.wsqtConvertInv}</button>
+              <button className="btn btn-primary btn-sm" onClick={()=>startInvoice(quote)}>🧾 {t.wsqtConvertInv}</button>
             )}
             {!wsLocked&&<button className="btn btn-xs" style={{color:"var(--red)",marginLeft:"auto",border:"1px solid var(--red)",background:"transparent",fontWeight:700}}
               onClick={()=>setDeletingQuote(true)}>🗑️ Delete quotation</button>}
@@ -9934,12 +9941,12 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
             </div>
           )}
           <button className="btn btn-ghost" style={{width:"100%",padding:12,fontSize:14,fontWeight:600,border:"2px dashed var(--border)"}}
-            onClick={()=>setQuoteModal(true)}>
+            onClick={()=>startQuote(false)}>
             📝 Create Quotation for Customer
           </button>
           {items.length>0&&!invoice&&(
             <button className="btn btn-success" style={{width:"100%",padding:11,fontSize:14,fontWeight:700}}
-              onClick={()=>{ onSaveJob({...job,status:"Done"}); setCreatingInv(true); }}>
+              onClick={()=>needKm(job,"invoice",j=>{ onSaveJob({...j,status:"Done"}); setCreatingInv(true); })}>
               ⚡ Quick Invoice (skip quote)
             </button>
           )}
@@ -9957,7 +9964,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
           {/* Step 2 — Create Invoice (job done, no invoice yet) */}
           {!wsLocked&&["Done","Delivered"].includes(job.status)&&!invoice&&(
             <button className="btn btn-primary" style={{width:"100%",padding:11,fontSize:14,fontWeight:700}}
-              onClick={()=>{ setQuoteSrcForInv(quote); setCreatingInv(true); }}>
+              onClick={()=>startInvoice(quote)}>
               🧾 Create Invoice
             </button>
           )}
@@ -10080,12 +10087,12 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
               <div style={{fontSize:13,fontWeight:600,marginBottom:6}}>⚠️ This quote was already converted to an invoice.</div>
               <div style={{fontSize:12,color:"var(--text3)",marginBottom:10}}>If you need a new invoice, confirm below — this will create a second invoice for this job.</div>
               <button className="btn btn-ghost" style={{width:"100%",fontSize:13}}
-                onClick={()=>{ if(window.confirm("⚠️ A quote was already converted to an invoice for this job.\n\nCreate another invoice anyway?")) setCreatingInv(true); }}>
+                onClick={()=>{ if(window.confirm("⚠️ A quote was already converted to an invoice for this job.\n\nCreate another invoice anyway?")) startInvoice(); }}>
                 🧾 Create Another Invoice
               </button>
             </div>
           : <button className="btn btn-primary" style={{width:"100%",padding:14,fontSize:15,fontWeight:700}}
-              onClick={()=>setCreatingInv(true)}>
+              onClick={()=>startInvoice()}>
               🧾 Create Workshop Invoice
             </button>
       )}
@@ -10649,6 +10656,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
         );
       })()}
 
+      {kmModal}
       {/* Edit job modal */}
       {editJob&&(
         <WorkshopJobModal job={job} wsCustomers={wsCustomers} wsVehicles={wsVehicles} jobs={[]} wsId={wsId}
@@ -11282,7 +11290,7 @@ function WorkshopJobDetail({onGoToScrapMatch,job,items,invoice,quotes=[],jobs=[]
                 Later
               </button>
               <button className="btn btn-primary" style={{flex:2,fontWeight:700}}
-                onClick={()=>{setPhotoWarnOpen(false);setCarPopup(true);setEditPhotos(true);}}>
+                onClick={()=>{setPhotoWarnOpen(false);needKm(job,"photos",()=>{setCarPopup(true);setEditPhotos(true);});}}>
                 📸 Add Photos Now
               </button>
             </div>

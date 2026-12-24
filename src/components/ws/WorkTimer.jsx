@@ -10,6 +10,7 @@ const TABLE = "ws_time_entries";
 const POLL_MS = 30000;
 const FORGOTTEN_MIN = 12 * 60; // a timer running longer than this was most likely never stopped
 const ACTIVE = ["Pending", "Checkup", "In Progress", "Quoting", "Ordered"];
+const RECENT_DAYS = 14; // a car not worked on yet stays on the main list this long after it came in
 const PAUSE_REASONS = ["Waiting for parts", "Waiting for customer approval", "Moved to another car", "Lunch / break", "End of day", "Work finished"];
 const NOTIFY = [["reception", "🛎️ Reception"], ["owner", "👑 Owner"], ["parts", "🔩 Parts buyer"]];
 
@@ -110,7 +111,7 @@ export function WorkTimerPage({ wsId, jobs = [], wsVehicles = [], me, wsLocked, 
   const [entries, setEntries] = useState([]);
   const [state, setState] = useState("loading"); // loading | ok | missing | failed
   const [now, setNow] = useState(() => Date.now());
-  const [filter, setFilter] = useState("all");
+  const [filter, setFilter] = useState("current");
   const [search, setSearch] = useState("");
   const [modal, setModal] = useState(null); // {type:"start"|"note", job, entry, about}
 
@@ -140,22 +141,26 @@ export function WorkTimerPage({ wsId, jobs = [], wsVehicles = [], me, wsLocked, 
   const byJob = {};
   entries.forEach((e) => { (byJob[e.job_id] ||= []).push(e); });
   const jobName = (id) => jobs.find((j) => j.id === id)?.vehicle_reg || "another car";
+  const recentFrom = new Date(now - RECENT_DAYS * 86400000).toISOString().slice(0, 10);
   const rows = jobs
     .filter((j) => (ACTIVE.includes(j.status) && !j.is_cancelled) || running.some((e) => e.job_id === j.id))
     .map((job) => {
       const list = byJob[job.id] || [];
       const run = list.filter((e) => !e.ended_at);
-      return { job, list, run, kind: run.length ? "working" : list.length ? "paused" : "new", last: list.find((e) => e.ended_at), total: list.reduce((s, e) => s + (e.ended_at ? +e.minutes || 0 : runMin(e, now)), 0) };
+      // Main list: being worked on, paused, marked In Progress, or just arrived. Problem jobs and older ones are kept off it.
+      const current = run.length > 0 || (!job.is_problem && (list.length > 0 || job.status === "In Progress" || String(job.date_in || "") >= recentFrom));
+      return { job, current, list, run, kind: run.length ? "working" : list.length ? "paused" : "new", last: list.find((e) => e.ended_at), total: list.reduce((s, e) => s + (e.ended_at ? +e.minutes || 0 : runMin(e, now)), 0) };
     });
   const q = search.trim().toLowerCase();
   const order = { working: 0, paused: 1, new: 2 };
   const shown = rows
-    .filter((r) => filter === "all" || r.kind === filter)
+    // A search looks through every open job, whatever filter is chosen
+    .filter((r) => (q ? true : filter === "older" ? !r.current && !r.job.is_problem : r.current && (filter === "current" || r.kind === filter)))
     .filter((r) => !q || [r.job.vehicle_reg, r.job.customer_name, r.job.vehicle_make, modelOf(r.job), r.job.assigned_to, ...r.list.map((e) => e.mechanic_name)].some((v) => String(v || "").toLowerCase().includes(q)))
     // Working first, then paused, then not started. Most time worked first; with no time yet, jobs marked In Progress first.
     .sort((a, b) => order[a.kind] - order[b.kind] || Math.round(b.total) - Math.round(a.total)
       || (b.job.status === "In Progress") - (a.job.status === "In Progress") || String(b.job.date_in || "").localeCompare(String(a.job.date_in || "")));
-  const count = (k) => rows.filter((r) => r.kind === k).length;
+  const count = (k) => rows.filter((r) => r.current && r.kind === k).length;
   const names = [...new Set([...jobs.map((j) => j.assigned_to), ...entries.map((e) => e.mechanic_name)].filter(Boolean))];
 
   const start = async (job, name) => {
@@ -191,7 +196,7 @@ export function WorkTimerPage({ wsId, jobs = [], wsVehicles = [], me, wsLocked, 
   return (
     <div>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
-        {[["all", "All", rows.length], ["working", "● Working", count("working")], ["paused", "⏸ Paused", count("paused")], ["new", "Not started", count("new")]].map(([k, label, n]) => (
+        {[["current", "Current", rows.filter((r) => r.current).length], ["working", "● Working", count("working")], ["paused", "⏸ Paused", count("paused")], ["new", "Not started", count("new")], ["older", "Older", rows.filter((r) => !r.current && !r.job.is_problem).length]].map(([k, label, n]) => (
           <button key={k} className="btn btn-ghost btn-sm" aria-pressed={filter === k} onClick={() => setFilter(k)}
             style={{ fontWeight: 700, borderColor: filter === k ? "var(--accent)" : undefined, color: filter === k ? "var(--accent)" : undefined }}>{label} {n}</button>
         ))}
@@ -215,7 +220,7 @@ export function WorkTimerPage({ wsId, jobs = [], wsVehicles = [], me, wsLocked, 
               <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline" }}>
                 <b style={{ fontSize: 16, fontFamily: "DM Mono,monospace" }}>{job.vehicle_reg || "—"}</b>
-                <span style={{ fontSize: 12, fontWeight: 700, color: TONE[kind][0], whiteSpace: "nowrap" }}>{TONE[kind][1]}</span>
+                <span style={{ fontSize: 12, fontWeight: 700, color: TONE[kind][0], whiteSpace: "nowrap" }}>{job.is_problem ? "⚠️ Problem · " : ""}{TONE[kind][1]}</span>
               </div>
               <div style={{ fontSize: 13, color: "var(--text2)" }}>{[job.customer_name, carOf(job)].filter(Boolean).join(" · ")}</div>
               {job.complaint && <div style={{ fontSize: 13, marginTop: 4, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{job.complaint}</div>}

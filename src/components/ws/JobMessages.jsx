@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Overlay, MHead, FL } from "../shared.jsx";
 import { api } from "../../lib/api.js";
-import { makeId } from "../../lib/helpers.js";
+import { JOB_MSG_TABLE as TABLE, sendJobMessage } from "../../lib/jobMessages.js";
 import { SetupNotice } from "./wsSetup.jsx";
 import { isDbError, isMissingTable } from "./wsUtil.js";
 
-const TABLE = "workshop_job_messages";
 const POLL_MS = 60000;
 
 // Who a message can be sent to. These are jobs in the workshop, not separate logins:
@@ -17,6 +16,7 @@ const TARGETS = [
   ["controller", "📋 Job controller"],
   ["mechanic",   "🔧 Mechanics"],
   ["all",        "👥 Everyone"],
+  ["memo",       "📝 Memo only (notify nobody)"],
 ];
 const targetLabel = (k) => TARGETS.find(([id]) => id === k)?.[1] || k;
 const FOR_ROLE = {
@@ -92,17 +92,13 @@ export function JobMessagesCard({ job, wsId, me }) {
   const [body, setBody] = useState("");
   const [sending, setSending] = useState(false);
   if (!job || !me) return null;
-  const openCount = rows.filter((m) => !m.done_at).length;
+  const openCount = rows.filter((m) => !m.done_at && m.to_role !== "memo").length;
 
   const send = async () => {
     if (!body.trim()) return;
     setSending(true);
     try {
-      const res = await api.insert(TABLE, {
-        id: makeId("JM"), workshop_id: String(wsId || job.workshop_id || ""), job_id: job.id,
-        from_name: me.name, from_role: me.role, to_role: to, body: body.trim(),
-      });
-      if (isDbError(res)) throw new Error(res.message || "Could not send the message");
+      await sendJobMessage({ wsId: wsId || job.workshop_id, jobId: job.id, me, to, body });
       setBody("");
       await reload();
     } catch (e) { alert(e.message); }
@@ -150,7 +146,7 @@ const ACTIVE = ["Pending", "Checkup", "In Progress", "Quoting", "Ordered"];
 // Strip above the jobs board. Everyone sees messages meant for them;
 // the job controller also sees which cars need attention.
 export function JobControlStrip({ wsId, jobs = [], me, today, onOpenJob }) {
-  const { rows, reload } = useMessages(wsId ? `workshop_id=eq.${encodeURIComponent(wsId)}&done_at=is.null&order=created_at.desc` : "");
+  const { rows, reload } = useMessages(wsId ? `workshop_id=eq.${encodeURIComponent(wsId)}&done_at=is.null&to_role=neq.memo&order=created_at.desc` : "");
   const [open, setOpen] = useState(null);
   if (!wsId || !me) return null;
   const mine = rows.filter((m) => isForMe(m, me));

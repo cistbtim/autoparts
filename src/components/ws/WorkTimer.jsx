@@ -1,0 +1,235 @@
+import { useCallback, useEffect, useState } from "react";
+import { Overlay, MHead, FL } from "../shared.jsx";
+import { api } from "../../lib/api.js";
+import { makeId } from "../../lib/helpers.js";
+import { sendJobMessage } from "../../lib/jobMessages.js";
+import { SetupNotice } from "./wsSetup.jsx";
+import { fmtDur, isDbError, isMissingTable } from "./wsUtil.js";
+
+const TABLE = "ws_time_entries";
+const POLL_MS = 30000;
+const FORGOTTEN_MIN = 12 * 60; // a timer running longer than this was most likely never stopped
+const ACTIVE = ["Pending", "Checkup", "In Progress", "Quoting", "Ordered"];
+const PAUSE_REASONS = ["Waiting for parts", "Waiting for customer approval", "Moved to another car", "Lunch / break", "End of day", "Work finished"];
+const NOTIFY = [["reception", "🛎️ Reception"], ["owner", "👑 Owner"], ["parts", "🔩 Parts buyer"]];
+
+const pad = (n) => String(n).padStart(2, "0");
+const clock = (min) => { const s = Math.max(0, Math.floor(min * 60)); return `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`; };
+const since = (ts) => new Date(ts).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const runMin = (e, now) => Math.max(0, (now - new Date(e.started_at).getTime()) / 60000);
+const same = (a, b) => (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
+
+function Chips({ options, isOn, onPick }) {
+  return (
+    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
+      {options.map(([k, label]) => (
+        <button key={k} type="button" className="btn btn-ghost btn-sm" aria-pressed={isOn(k)} onClick={() => onPick(k)}
+          style={isOn(k) ? { borderColor: "var(--accent)", color: "var(--accent)", fontWeight: 700 } : undefined}>{label}</button>
+      ))}
+    </div>
+  );
+}
+
+function StartModal({ job, me, names, running, jobName, onSave, onClose }) {
+  const [name, setName] = useState(job.assigned_to || job.mechanic || (me.role === "mechanic" ? me.name : ""));
+  const [busy, setBusy] = useState(false);
+  const busyOn = running.filter((e) => same(e.mechanic_name, name) && name.trim());
+  const already = busyOn.some((e) => e.job_id === job.id);
+  return (
+    <Overlay onClose={onClose} maxWidth={440}>
+      <MHead title={`▶ Start work: ${job.vehicle_reg || "job"}`} onClose={onClose} />
+      <FL label="Mechanic *" />
+      <input className="inp" list="ws-timer-names" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" />
+      <datalist id="ws-timer-names">{names.map((n) => <option key={n} value={n} />)}</datalist>
+      {busyOn.length > 0 && (
+        <p style={{ fontSize: 13, color: already ? "var(--red)" : "#b45309", marginTop: 8 }}>
+          {already ? `${name.trim()} already has a timer running on this car.` : `${name.trim()} still has a timer running on ${busyOn.map((e) => jobName(e.job_id)).join(", ")}.`}
+        </p>
+      )}
+      <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
+        <button className="btn btn-ghost" style={{ flex: 1 }} onClick={onClose}>Cancel</button>
+        <button className="btn btn-primary" style={{ flex: 2 }} disabled={busy || !name.trim() || already}
+          onClick={async () => { setBusy(true); if (!(await onSave(name.trim()))) setBusy(false); }}>{busy ? "Starting…" : "▶ Start timer"}</button>
+      </div>
+    </Overlay>
+  );
+}
+
+// One form for "Pause" (entry given) and "Memo / notify" (no entry).
+function NoteModal({ job, entry, now, onSave, onClose }) {
+  const forgotten = entry && runMin(entry, now) > FORGOTTEN_MIN;
+  const [reason, setReason] = useState("");
+  const [text, setText] = useState("");
+  const [to, setTo] = useState([]);
+  const [h, setH] = useState("");
+  const [m, setM] = useState("");
+  const [busy, setBusy] = useState(false);
+  const note = [reason, text.trim()].filter(Boolean).join(" – ");
+  const typedMin = (+h || 0) * 60 + (+m || 0);
+  const ready = entry ? (!forgotten || typedMin > 0) && (!to.length || note) : !!text.trim();
+  return (
+    <Overlay onClose={onClose} maxWidth={480}>
+      <MHead title={`${entry ? "⏸ Pause" : "📝 Memo / notify"}: ${job?.vehicle_reg || "job"}`} onClose={onClose} />
+      {forgotten && (
+        <div style={{ background: "rgba(251,191,36,.15)", border: "1px solid rgba(251,191,36,.5)", borderRadius: 8, padding: "10px 12px", marginBottom: 14, fontSize: 13 }}>
+          <div style={{ marginBottom: 8 }}>⚠️ This timer has been running since {since(entry.started_at)}. How long did {entry.mechanic_name || "the mechanic"} really work?</div>
+          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <input className="inp" aria-label="Hours worked" type="number" min="0" inputMode="numeric" value={h} onChange={(e) => setH(e.target.value)} style={{ width: 76, textAlign: "center" }} /> h
+            <input className="inp" aria-label="Minutes worked" type="number" min="0" max="59" inputMode="numeric" value={m} onChange={(e) => setM(e.target.value)} style={{ width: 76, textAlign: "center" }} /> min
+          </div>
+        </div>
+      )}
+      {entry && <><FL label="Why (optional)" /><Chips options={PAUSE_REASONS.map((r) => [r, r])} isOn={(k) => k === reason} onPick={(k) => setReason(k === reason ? "" : k)} /></>}
+      <FL label={entry ? "Memo (optional)" : "Memo *"} />
+      <textarea className="inp" rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder="e.g. Rear pads fitted, sensor still needed" style={{ marginBottom: 12 }} />
+      <FL label="Notify (optional)" />
+      <Chips options={NOTIFY} isOn={(k) => to.includes(k)} onPick={(k) => setTo((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]))} />
+      {entry && to.length > 0 && !note && <p style={{ fontSize: 12, color: "var(--red)", marginBottom: 8 }}>Choose a reason or type a memo so they know what it is about.</p>}
+      <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
+        <button className="btn btn-ghost" style={{ flex: 1 }} onClick={onClose}>Cancel</button>
+        <button className="btn btn-primary" style={{ flex: 2 }} disabled={busy || !ready}
+          onClick={async () => { setBusy(true); if (!(await onSave({ note, to, minutes: forgotten ? typedMin : null }))) setBusy(false); }}>
+          {busy ? "Saving…" : entry ? "⏸ Pause timer" : to.length ? "Save & notify" : "💾 Save memo"}
+        </button>
+      </div>
+    </Overlay>
+  );
+}
+
+export function WorkTimerPage({ wsId, jobs = [], me, wsLocked, modelOf, onOpenJob, onSaveJob, onRefresh }) {
+  const [entries, setEntries] = useState([]);
+  const [state, setState] = useState("loading"); // loading | ok | missing | failed
+  const [now, setNow] = useState(() => Date.now());
+  const [filter, setFilter] = useState("all");
+  const [search, setSearch] = useState("");
+  const [modal, setModal] = useState(null); // {type:"start"|"note", job, entry}
+
+  const reload = useCallback(async () => {
+    if (!wsId) return;
+    const res = await api.getFirst(TABLE, `workshop_id=eq.${encodeURIComponent(wsId)}&order=started_at.desc`, 1000).catch((e) => ({ message: e.message }));
+    if (Array.isArray(res)) { setEntries(res); setState("ok"); }
+    else setState(isMissingTable(res) ? "missing" : "failed");
+  }, [wsId]);
+  useEffect(() => { reload(); }, [reload]);
+  useEffect(() => { const t = setInterval(() => { if (!document.hidden) reload(); }, POLL_MS); return () => clearInterval(t); }, [reload]);
+  const running = entries.filter((e) => !e.ended_at);
+  useEffect(() => {
+    if (!running.length) return undefined;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [running.length]);
+
+  if (!wsId || !me) return <div className="card" style={{ padding: 24, textAlign: "center", color: "var(--text3)" }}>Choose a workshop first to see its work timers.</div>;
+  if (state === "missing") return <SetupNotice what="Work Timer" />;
+
+  const byJob = {};
+  entries.forEach((e) => { (byJob[e.job_id] ||= []).push(e); });
+  const jobName = (id) => jobs.find((j) => j.id === id)?.vehicle_reg || "another car";
+  const rows = jobs
+    .filter((j) => (ACTIVE.includes(j.status) && !j.is_cancelled) || running.some((e) => e.job_id === j.id))
+    .map((job) => {
+      const list = byJob[job.id] || [];
+      const run = list.filter((e) => !e.ended_at);
+      return { job, list, run, kind: run.length ? "working" : list.length ? "paused" : "new", last: list.find((e) => e.ended_at) };
+    });
+  const q = search.trim().toLowerCase();
+  const order = { working: 0, paused: 1, new: 2 };
+  const shown = rows
+    .filter((r) => filter === "all" || r.kind === filter)
+    .filter((r) => !q || [r.job.vehicle_reg, r.job.customer_name, r.job.vehicle_make, modelOf(r.job), r.job.assigned_to, ...r.list.map((e) => e.mechanic_name)].some((v) => String(v || "").toLowerCase().includes(q)))
+    .sort((a, b) => order[a.kind] - order[b.kind] || String(b.job.date_in || "").localeCompare(String(a.job.date_in || "")));
+  const count = (k) => rows.filter((r) => r.kind === k).length;
+  const names = [...new Set([...jobs.map((j) => j.assigned_to), ...entries.map((e) => e.mechanic_name)].filter(Boolean))];
+
+  const start = async (job, name) => {
+    const res = await api.insert(TABLE, { id: makeId("TE"), workshop_id: String(wsId), job_id: job.id, mechanic_name: name, started_at: new Date().toISOString() }).catch((e) => ({ message: e.message }));
+    if (isDbError(res)) { alert("Could not start the timer: " + (res.message || res.code)); return false; }
+    setModal(null); setNow(Date.now());
+    await reload();
+    if (job.status === "Pending") await onSaveJob({ ...job, status: "In Progress" });
+    return true;
+  };
+  const save = async (job, entry, { note, to, minutes }) => {
+    if (entry) {
+      const startMs = new Date(entry.started_at).getTime();
+      const end = minutes ? startMs + minutes * 60000 : Date.now();
+      const res = await api.patch(TABLE, "id", entry.id, { ended_at: new Date(end).toISOString(), minutes: Math.round((end - startMs) / 6000) / 10, note: note || null }).catch((e) => ({ message: e.message }));
+      if (isDbError(res)) { alert("Could not pause the timer: " + (res.message || res.code)); return false; }
+    }
+    try {
+      for (const t of to.length ? to : entry ? [] : ["memo"]) {
+        await sendJobMessage({ wsId, jobId: entry?.job_id || job.id, me, to: t, body: `${entry ? `⏸ ${entry.mechanic_name || "Work"} paused: ` : ""}${note}` });
+      }
+    } catch (e) {
+      alert((entry ? "The timer is paused, but the message was not sent: " : "Could not save: ") + e.message);
+      if (!entry) return false;
+    }
+    setModal(null);
+    await reload();
+    return true;
+  };
+
+  const TONE = { working: ["var(--green)", "● Working"], paused: ["#b45309", "⏸ Paused"], new: ["var(--text3)", "Not started"] };
+
+  return (
+    <div>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
+        {[["all", "All", rows.length], ["working", "● Working", count("working")], ["paused", "⏸ Paused", count("paused")], ["new", "Not started", count("new")]].map(([k, label, n]) => (
+          <button key={k} className="btn btn-ghost btn-sm" aria-pressed={filter === k} onClick={() => setFilter(k)}
+            style={{ fontWeight: 700, borderColor: filter === k ? "var(--accent)" : undefined, color: filter === k ? "var(--accent)" : undefined }}>{label} {n}</button>
+        ))}
+        <button className="btn btn-ghost btn-sm" onClick={() => { reload(); onRefresh?.(); }} title="Refresh">↻</button>
+      </div>
+      <input className="inp" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="🔍 Registration, customer or mechanic" style={{ marginBottom: 14, maxWidth: 420 }} />
+      {state === "failed" && <p style={{ color: "var(--red)", fontSize: 13, marginBottom: 10 }}>Could not load the timers. Check the connection and press ↻.</p>}
+      {state === "loading" && <p style={{ color: "var(--text3)", fontSize: 13 }}>Loading…</p>}
+      {state === "ok" && shown.length === 0 && <div className="card" style={{ padding: 24, textAlign: "center", color: "var(--text3)" }}>No jobs here.</div>}
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(min(100%,320px),1fr))", gap: 12 }}>
+        {state !== "loading" && shown.map(({ job, list, run, kind, last }) => {
+          const total = list.reduce((s, e) => s + (e.ended_at ? +e.minutes || 0 : runMin(e, now)), 0);
+          return (
+            <div key={job.id} className="card" style={{ padding: 14, borderLeft: `3px solid ${TONE[kind][0]}` }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline" }}>
+                <b style={{ fontSize: 16, fontFamily: "DM Mono,monospace" }}>{job.vehicle_reg || "—"}</b>
+                <span style={{ fontSize: 12, fontWeight: 700, color: TONE[kind][0], whiteSpace: "nowrap" }}>{TONE[kind][1]}</span>
+              </div>
+              <div style={{ fontSize: 13, color: "var(--text2)" }}>{[job.customer_name, [job.vehicle_make, modelOf(job)].filter(Boolean).join(" ")].filter(Boolean).join(" · ")}</div>
+              {job.complaint && <div style={{ fontSize: 13, marginTop: 4, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{job.complaint}</div>}
+
+              {run.map((e) => {
+                const min = runMin(e, now), forgot = min > FORGOTTEN_MIN;
+                return (
+                  <div key={e.id} style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10, padding: "8px 10px", borderRadius: 8, background: forgot ? "rgba(251,191,36,.15)" : "rgba(52,211,153,.12)" }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: 12, fontWeight: 700 }}>👷 {e.mechanic_name || "—"}</div>
+                      {forgot
+                        ? <div style={{ fontSize: 12, color: "#b45309" }}>⚠️ Running since {since(e.started_at)}. Forgot to stop?</div>
+                        : <div style={{ fontFamily: "Rajdhani,sans-serif", fontWeight: 700, fontSize: 24, lineHeight: 1.1, fontVariantNumeric: "tabular-nums" }}>{clock(min)}</div>}
+                    </div>
+                    {!wsLocked && <button className="btn btn-ghost btn-sm" style={{ fontWeight: 700 }} onClick={() => setModal({ type: "note", job, entry: e })}>⏸ Pause</button>}
+                  </div>
+                );
+              })}
+              {kind === "paused" && last && (
+                <div style={{ fontSize: 12, color: "var(--text2)", marginTop: 8 }}>
+                  Last: {last.mechanic_name || "—"}, stopped {since(last.ended_at)}{last.note && last.note !== "manual" ? <b> · {last.note}</b> : ""}
+                </div>
+              )}
+              {list.length > 0 && !run.some((e) => runMin(e, now) > FORGOTTEN_MIN) && <div style={{ fontSize: 12, color: "var(--text3)", marginTop: 6 }}>Total worked: <b>{fmtDur(total)}</b></div>}
+
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 12 }}>
+                {!wsLocked && <button className={`btn btn-sm ${run.length ? "btn-ghost" : "btn-primary"}`} style={{ flex: "1 1 auto" }} onClick={() => setModal({ type: "start", job })}>{run.length ? "+ Mechanic" : list.length ? "▶ Resume" : "▶ Start"}</button>}
+                {!wsLocked && <button className="btn btn-ghost btn-sm" style={{ flex: "1 1 auto" }} onClick={() => setModal({ type: "note", job })}>📝 Memo / notify</button>}
+                <button className="btn btn-ghost btn-sm" style={{ flex: "1 1 auto" }} onClick={() => onOpenJob(job)}>Open job</button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {modal?.type === "start" && <StartModal job={modal.job} me={me} names={names} running={running} jobName={jobName} onSave={(name) => start(modal.job, name)} onClose={() => setModal(null)} />}
+      {modal?.type === "note" && <NoteModal job={modal.job} entry={modal.entry} now={now} onSave={(v) => save(modal.job, modal.entry, v)} onClose={() => setModal(null)} />}
+    </div>
+  );
+}

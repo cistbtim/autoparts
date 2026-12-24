@@ -90,7 +90,7 @@ const APP_UPDATE_DATE = __BUILD_DATE__;
 // Every tab id rendered by <WorkshopPage> — shared between the tab gate below and
 // the tablet-only compact-header logic (hides the big global brand strip and lets
 // WorkshopPage show its own combined logo+ad row instead, see .ws-compact-header).
-const WS_TAB_IDS = ["workshop","wscustomers","wsbookings","wsreminders","wsquotations","wsinvoices","wspayments","wsstock","wsservices","wssuppliers","wssuporders","wssupinv","wstransfer","wsstatement","wsreport","wsspareshop","wsdocs","wslicencerenewal","wsmatch","wsmechpay","wscarforsale","wscarsold","wscarcancelled"];
+const WS_TAB_IDS = ["workshop","wstimer","wscustomers","wsbookings","wsreminders","wsquotations","wsinvoices","wspayments","wsstock","wsservices","wssuppliers","wssuporders","wssupinv","wstransfer","wsstatement","wsreport","wsspareshop","wsdocs","wslicencerenewal","wsmatch","wsmechpay","wscarforsale","wscarsold","wscarcancelled"];
 
 // ── Root ──────────────────────────────────────────────────────
 // Mirror horizontal scrollbar shown ABOVE a wide table so users at the top of a
@@ -5536,6 +5536,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
         id:"grp_ws_jobs", icon:"🔧", label:t.grpWorkshop||"Workshop — Jobs", roles:["workshop"], badge:pendingWsBookings,
         children:[
           {id:"workshop",    icon:"🔧",label:t.wsJobs,       roles:["workshop"]},
+          {id:"wstimer",     icon:"⏱️",label:t.wsWorkTimer||"Work Timer", roles:["workshop"], wsRoles:["main","manager","controller"]},
           {id:"wscustomers", icon:"👥",label:t.wsCustomers,  roles:["workshop"], wsRoles:["main","manager"]},
           {id:"wsbookings",  icon:"🗓️",label:t.wsBookings||"Bookings", roles:["workshop"], badge:pendingWsBookings},
           {id:"wsreminders", icon:"🔔",label:t.wsReminders||"Service Reminders", roles:["workshop"], wsRoles:["main","manager"]},
@@ -5682,7 +5683,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
         return true;
       }
       if(c.branchAdminOnly) return false;
-      return c.roles.includes(role)&&(!c.wsRoles||role!=="workshop"||c.wsRoles.includes(wsRole));
+      return c.roles.includes(role)&&(!c.wsRoles||role!=="workshop"||c.wsRoles.includes(wsSubRole));
     })
   })).filter(g=>g.children.length>0);
 
@@ -6122,6 +6123,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
             items:[
               {id:"wsspareshop",icon:"🏪",label:t.wsSpareShop||"Spare Shop"},
               ...(wsRole!=="mechanic"?[
+                {id:"wstimer", icon:"⏱️", label:t.wsWorkTimer||"Work Timer"},
                 {id:"wsreminders", icon:"🔔", label:t.wsReminders||"Service Reminders"},
                 {id:"wspayments", icon:"💳", label:t.wsPayments||"Payments"},
               ]:[]),
@@ -6208,10 +6210,18 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
           <>
             {/* Workshop: app-style bottom tabs — no hamburger */}
             {wsRole==="mechanic" ? (
+              <>
               <button className={`mob-nav-btn ${tab==="workshop"?"on":""}`} onClick={()=>setTab("workshop")} style={{position:"relative"}}>
                 <span className="mi">🔧</span>
                 <span style={{fontSize:9,marginTop:2}}>Jobs</span>
               </button>
+              {wsController&&(
+                <button className={`mob-nav-btn ${tab==="wstimer"?"on":""}`} onClick={()=>setTab("wstimer")} style={{position:"relative"}}>
+                  <span className="mi">⏱️</span>
+                  <span style={{fontSize:9,marginTop:2}}>Work Timer</span>
+                </button>
+              )}
+              </>
             ) : (
               [{id:"workshop",icon:"🔧",label:"Jobs"},{id:"wscustomers",icon:"👥",label:"Customers"},{id:"wsquotations",icon:"📝",label:"Quotes"},{id:"wsinvoices",icon:"🧾",label:"Invoices"}].map(n=>(
                 <button key={n.id} className={`mob-nav-btn ${tab===n.id?"on":""}`} onClick={()=>setTab(n.id)} style={{position:"relative"}}>
@@ -6289,7 +6299,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
             // Bookings, Invoices...) — reuse the same labels already shown for these
             // in the sidebar so the header actually reflects which page you're on.
             const WS_PAGE_TITLES={
-              workshop:t.wsJobs||"Jobs", wscustomers:t.wsCustomers||"Customers", wsbookings:t.wsBookings||"Bookings", wsreminders:t.wsReminders||"Service Reminders",
+              workshop:t.wsJobs||"Jobs", wstimer:t.wsWorkTimer||"Work Timer", wscustomers:t.wsCustomers||"Customers", wsbookings:t.wsBookings||"Bookings", wsreminders:t.wsReminders||"Service Reminders",
               wsquotations:t.wsQuotations||"Quotations", wsinvoices:t.wsInvoices||"Invoices", wspayments:t.wsPayments||"Payments",
               wsstock:t.wsStock||"WS Stock", wsservices:t.wsServices||"Services", wssuppliers:t.wsSuppliers||"Suppliers",
               wssuporders:t.wsPurchaseOrders||"Purchase Orders", wssupinv:t.wsSupInvoices||"Supplier Inv", wstransfer:t.wsTransfer||"Transfer",
@@ -9217,7 +9227,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
         {WS_TAB_IDS.includes(tab)&&(role==="admin"||role==="manager"||role==="workshop")&&(
           <WorkshopPage
             key={tab}
-            initialTab={tab==="workshop"?"jobs":tab==="wscustomers"?"customers":tab==="wsbookings"?"wsbookings":tab==="wsreminders"?"wsreminders":tab==="wsquotations"?"quotations":tab==="wsinvoices"?"invoices":tab==="wspayments"?"payments":tab==="wsstock"?"wsstock":tab==="wsservices"?"wsservices":tab==="wssuppliers"?"wssuppliers":tab==="wssuporders"?"wssuporders":tab==="wssupinv"?"wssupinv":tab==="wstransfer"?"wstransfer":tab==="wsstatement"?"statement":tab==="wsspareshop"?"spareshop":tab==="wsdocs"?"wsdocs":tab==="wsmechpay"?"wsmechpay":tab==="wslicencerenewal"?"wslicencerenewal":tab==="wsmatch"?"wsmatch":tab==="wscarforsale"||tab==="wscarsold"||tab==="wscarcancelled"?tab:"report"}
+            initialTab={tab==="workshop"?"jobs":tab==="wstimer"?"wstimer":tab==="wscustomers"?"customers":tab==="wsbookings"?"wsbookings":tab==="wsreminders"?"wsreminders":tab==="wsquotations"?"quotations":tab==="wsinvoices"?"invoices":tab==="wspayments"?"payments":tab==="wsstock"?"wsstock":tab==="wsservices"?"wsservices":tab==="wssuppliers"?"wssuppliers":tab==="wssuporders"?"wssuporders":tab==="wssupinv"?"wssupinv":tab==="wstransfer"?"wstransfer":tab==="wsstatement"?"statement":tab==="wsspareshop"?"spareshop":tab==="wsdocs"?"wsdocs":tab==="wsmechpay"?"wsmechpay":tab==="wslicencerenewal"?"wslicencerenewal":tab==="wsmatch"?"wsmatch":tab==="wscarforsale"||tab==="wscarsold"||tab==="wscarcancelled"?tab:"report"}
             initialJobFilter={tab==="workshop"?workshopJobFilter:null}
             onConsumeInitialJobFilter={()=>setWorkshopJobFilter(null)}
             headerBookInTrigger={headerBookInTrigger}

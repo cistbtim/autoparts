@@ -32,6 +32,7 @@ import { WsServiceRemindersPage, JobReminderCard } from "./ws/ServiceReminders.j
 import { JobTimeProfitCard, WsPerformanceReport } from "./ws/TimeProfit.jsx";
 import { WorkTypeReport } from "./ws/WorkTypeReport.jsx";
 import { JobMessagesCard, JobControlStrip } from "./ws/JobMessages.jsx";
+import { WorkTimerPage } from "./ws/WorkTimer.jsx";
 import { QuoteInfoCheckModal } from "./ws/QuoteInfoCheck.jsx";
 import { checkQuoteInfo } from "../lib/quoteInfo.js";
 
@@ -526,7 +527,7 @@ export function WorkshopPage({jobs,jobsLoading=false,jobItems,invoices,quotes=[]
         onDeleteWsService={onDeleteWsService}
         onSaveWsSupplier={onSaveWsSupplier}
         onApplySupplierPrice={onApplySupplierPrice}
-        onBack={()=>{ setView("list"); setActiveJob(null); setWsTab("jobs"); }}
+        onBack={()=>{ setView("list"); setActiveJob(null); setWsTab(p=>p==="wstimer"?p:"jobs"); }}
         onSaveJob={async(d,onProgress)=>{ await onSaveJob(d,onProgress); setActiveJob({...activeJob,...d}); }}
         onDeleteJob={async()=>{ await onDeleteJob(activeJob.id); setView("list"); setActiveJob(null); }}
         onMoveJob={async(targetWsId)=>{ await onMoveJob(activeJob.id,targetWsId); setView("list"); setActiveJob(null); }}
@@ -579,8 +580,10 @@ export function WorkshopPage({jobs,jobsLoading=false,jobItems,invoices,quotes=[]
   const quoteResponses = quotes.filter(q=>q.confirm_status==="confirmed"||q.confirm_status==="declined").length;
   const WS_TABS = wsRole==="mechanic" ? [
     ["jobs",       "🔧 Jobs",        jobs.length],
+    ...(wsController?[["wstimer", "⏱️ Work Timer", null]]:[]),
   ] : [
     ["jobs",       "🔧 Jobs",        jobs.length],
+    ["wstimer",    "⏱️ Work Timer",  null],
     ["customers",  "👥 Customers",   wsCustomers.length],
     ["wsbookings", wsBookings.filter(b=>b.status==="pending").length>0?`🗓️ Bookings 🔔`:"🗓️ Bookings", wsBookings.filter(b=>b.status!=="deleted").length||null],
     ["wsreminders", "🔔 Reminders", null],
@@ -857,7 +860,7 @@ Thank you!`):null;
         </div>
       </div>
 
-      {wsTab==="jobs"&&<JobControlStrip wsId={wsId} jobs={jobs} me={wsMe} today={todayYmd()}
+      {(wsTab==="jobs"||wsTab==="wstimer"||wsTab==="report")&&<JobControlStrip wsId={wsId} jobs={jobs} me={wsMe} today={todayYmd()}
         onOpenJob={j=>{ setJobDetailTab("menu"); setActiveJob(j); setView("job"); }}/>}
       {wsTab==="jobs"&&(
           <div className="ws-toolbar" style={{display:"flex",gap:8,alignItems:"center",marginBottom:14,flexWrap:"wrap"}}>
@@ -2678,6 +2681,13 @@ ${inv&&showMoney?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>$
       {wsTab==="wsdocs"&&(
         <WsDocumentsPage docs={wsDocs} settings={settings}
           onSave={onSaveWsDoc} onDelete={onDeleteWsDoc} wsLocked={wsLocked}/>
+      )}
+
+      {/* ══════════════ WORK TIMER TAB ══════════════ */}
+      {wsTab==="wstimer"&&(
+        <WorkTimerPage wsId={wsId} jobs={jobs} me={wsMe} wsLocked={wsLocked} onSaveJob={onSaveJob} onRefresh={onRefreshJobsBoard}
+          modelOf={j=>resolveCarModel(vehicles,j.vehicle_make,j.vehicle_model)}
+          onOpenJob={j=>{ setJobDetailTab("menu"); setActiveJob(j); setView("job"); }}/>
       )}
 
       {/* ══════════════ SERVICE REMINDERS TAB ══════════════ */}

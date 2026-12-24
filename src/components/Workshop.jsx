@@ -2687,7 +2687,7 @@ ${inv&&showMoney?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>$
 
       {/* ══════════════ WORK TIMER TAB ══════════════ */}
       {wsTab==="wstimer"&&(
-        <WorkTimerPage wsId={wsId} jobs={jobs} wsVehicles={wsVehicles} me={wsMe} wsLocked={wsLocked} onSaveJob={onSaveJob} onRefresh={onRefreshJobsBoard}
+        <WorkTimerPage statusOf={kanbanSt} wsId={wsId} jobs={jobs} wsVehicles={wsVehicles} me={wsMe} wsLocked={wsLocked} onSaveJob={onSaveJob} onRefresh={onRefreshJobsBoard}
           modelOf={j=>resolveCarModel(vehicles,j.vehicle_make,j.vehicle_model)}
           onOpenJob={j=>{ setJobDetailTab("menu"); setActiveJob(j); setView("job"); }}/>
       )}

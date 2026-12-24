@@ -13429,7 +13429,7 @@ function WsShopCartThumb({item}) {
     {lb&&<ImgLightbox urls={partPhotoUrls(item)} onClose={()=>setLb(false)}/>}
   </>);
 }
-function WsShopCheckoutModal({localCart,mainCart,requestCart=[],wsProfile,Cs,onConfirm,onClose}) {
+function WsShopCheckoutModal({localCart,mainCart,requestCart=[],wsProfile,shopPhone="",Cs,onConfirm,onClose}) {
   const [confirming,setConfirming]=useState(false);
   const [notes,setNotes]=useState("");
   const [result,setResult]=useState(null);
@@ -13447,8 +13447,8 @@ function WsShopCheckoutModal({localCart,mainCart,requestCart=[],wsProfile,Cs,onC
     setConfirming(false);
   };
   if(result) return (
-    <Overlay onClose={onClose}>
-      <div style={{maxWidth:480,width:"100%",background:"var(--surface)",borderRadius:16,padding:28,boxShadow:"var(--shadow-lg)"}}>
+    <Overlay onClose={onClose} maxWidth={480}>
+      <div>
         <div style={{fontSize:18,fontWeight:800,marginBottom:18}}>✅ Done</div>
         {result.localOid&&<div style={{marginBottom:12,padding:"12px 16px",background:"rgba(52,211,153,.1)",border:"1px solid rgba(52,211,153,.3)",borderRadius:10}}>
           <div style={{fontWeight:700,color:"var(--green)",marginBottom:4}}>🏪 Local Order Placed</div>
@@ -13457,7 +13457,7 @@ function WsShopCheckoutModal({localCart,mainCart,requestCart=[],wsProfile,Cs,onC
         {result.bsrId&&<div style={{marginBottom:12,padding:"12px 16px",background:"rgba(96,165,250,.1)",border:"1px solid rgba(96,165,250,.3)",borderRadius:10}}>
           <div style={{fontWeight:700,color:"var(--blue)",marginBottom:4}}>🏭 Head Office Request Sent</div>
           <div style={{fontSize:13,color:"var(--text2)",marginBottom:10}}>The main branch will confirm stock and contact you at {wsProfile.phone||wsProfile.whatsapp||"your saved number"}.</div>
-          {(wsProfile.phone||wsProfile.whatsapp)&&<a href={waLink(wsProfile.phone||wsProfile.whatsapp,"",wsProfile.whatsapp_country_code)} target="_blank" rel="noreferrer"
+          {shopPhone&&<a href={waLink(shopPhone,"")} target="_blank" rel="noreferrer"
             style={{display:"inline-block",padding:"8px 16px",background:"#25D366",color:"#fff",borderRadius:8,fontSize:13,fontWeight:700,textDecoration:"none"}}>💬 Open WhatsApp</a>}
         </div>}
         <button className="btn btn-primary" style={{width:"100%",marginTop:10}} onClick={onClose}>Close</button>
@@ -13465,8 +13465,8 @@ function WsShopCheckoutModal({localCart,mainCart,requestCart=[],wsProfile,Cs,onC
     </Overlay>
   );
   return (
-    <Overlay onClose={onClose}>
-      <div style={{maxWidth:520,width:"100%",background:"var(--surface)",borderRadius:16,padding:28,boxShadow:"var(--shadow-lg)",maxHeight:"90vh",overflowY:"auto"}}>
+    <Overlay onClose={onClose} maxWidth={520}>
+      <div>
         <MHead title="Review Your Order" onClose={onClose}/>
         {localCart.length>0&&<div style={{marginBottom:20}}>
           <div style={{fontWeight:700,fontSize:14,color:"var(--green)",marginBottom:10}}>🏪 Local Stock — Order Now</div>
@@ -13882,7 +13882,7 @@ function WsSpareShopTab({linkedBranch,linkedBranchId,mainBranchId,settings,onPla
           </div>
         </Overlay>
       )}
-      {showCheckout&&<WsShopCheckoutModal
+      {showCheckout&&<WsShopCheckoutModal shopPhone={linkedBranch?.phone||""}
         localCart={localCart} mainCart={mainCart} requestCart={requestCart}
         wsProfile={wsProfile} Cs={Cs}
         onConfirm={async({localItems,mainItems,requestItems,notes})=>{

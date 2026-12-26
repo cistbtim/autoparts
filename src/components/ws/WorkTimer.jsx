@@ -30,6 +30,7 @@ const daysOpen = (dateIn, now) => {
   const t = new Date(now);
   return Math.max(0, Math.round((Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()) - Date.UTC(y, m - 1, d)) / 86400000));
 };
+const localDay = (ts) => new Date(ts).toLocaleDateString("en-CA"); // YYYY-MM-DD
 const openText = (n) => (n === 0 ? "Opened today" : `${n} day${n === 1 ? "" : "s"} open`);
 const LONG_OPEN_DAYS = 30; // shown in red from here on
 const runMin = (e, now) => Math.max(0, (now - new Date(e.started_at).getTime()) / 60000);
@@ -116,13 +117,38 @@ function NoteModal({ job, car, entry, about, now, onSave, onClose }) {
   );
 }
 
+// An old job card whose car comes back: same card, day count starts again from the chosen date.
+function ReuseModal({ job, days, now, onSave, onClose }) {
+  const today = localDay(now);
+  const earliest = localDay(now - (RECENT_DAYS - 1) * 86400000); // further back and it would still count as an older job
+  const [date, setDate] = useState(today);
+  const [busy, setBusy] = useState(false);
+  const cameIn = String(job.date_in).slice(0, 10);
+  const ok = date > cameIn && date >= earliest && date <= today;
+  return (
+    <Overlay onClose={onClose} maxWidth={440}>
+      <MHead title={`🔄 Use again: ${job.vehicle_reg || "job"}`} onClose={onClose} />
+      <p style={{ fontSize: 14, marginBottom: 12 }}>This job card came in on <b>{cameIn}</b> ({days} days ago). The days will be counted again from the new date, and the car goes back to the Current list.</p>
+      <FL label="New date in *" />
+      <input className="inp" type="date" aria-label="New date in" value={date} min={earliest} max={today} onChange={(e) => setDate(e.target.value)} />
+      {!ok && <p style={{ fontSize: 12, color: "var(--red)", marginTop: 6 }}>Choose a date from {earliest} up to today.</p>}
+      <p style={{ fontSize: 13, color: "var(--text2)", marginTop: 12 }}>Quotes, photos, parts and messages all stay on the card. The old date is saved as a memo.</p>
+      <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
+        <button className="btn btn-ghost" style={{ flex: 1 }} onClick={onClose}>Cancel</button>
+        <button className="btn btn-primary" style={{ flex: 2 }} disabled={busy || !ok}
+          onClick={async () => { setBusy(true); if (!(await onSave(date))) setBusy(false); }}>{busy ? "Saving…" : "🔄 Restart day count"}</button>
+      </div>
+    </Overlay>
+  );
+}
+
 export function WorkTimerPage({ wsId, jobs = [], wsVehicles = [], me, wsLocked, modelOf, statusOf, onOpenJob, onSaveJob, onRefresh }) {
   const [entries, setEntries] = useState([]);
   const [state, setState] = useState("loading"); // loading | ok | missing | failed
   const [now, setNow] = useState(() => Date.now());
   const [filter, setFilter] = useState("current");
   const [search, setSearch] = useState("");
-  const [modal, setModal] = useState(null); // {type:"start"|"note", job, entry, about}
+  const [modal, setModal] = useState(null); // {type:"start"|"note"|"reuse", job, entry, about, days}
 
   const [photos, setPhotos] = useState(null); // photos of one car, shown large
 
@@ -179,6 +205,19 @@ export function WorkTimerPage({ wsId, jobs = [], wsVehicles = [], me, wsLocked, 
     setModal(null); setNow(Date.now());
     await reload();
     if (job.status === "Pending") await onSaveJob({ ...job, status: "In Progress" });
+    return true;
+  };
+  const reuse = async (job, date) => {
+    const res = await api.patch("workshop_jobs", "id", job.id, { date_in: date }).catch((e) => ({ message: e.message }));
+    if (isDbError(res)) { alert("Could not restart the day count: " + (res.message || res.code)); return false; }
+    const old = String(job.date_in).slice(0, 10);
+    try {
+      await sendJobMessage({ wsId, jobId: job.id, me, to: "memo", body: `🔄 Job card used again from ${date}. It first came in on ${old}.` });
+    } catch (e) {
+      alert(`The day count is restarted, but the old date (${old}) could not be saved as a memo: ${e.message}`);
+    }
+    setFilter("current"); setSearch(""); setModal(null);
+    await onRefresh?.();
     return true;
   };
   const save = async (job, entry, { note, to, minutes }) => {
@@ -271,6 +310,7 @@ export function WorkTimerPage({ wsId, jobs = [], wsVehicles = [], me, wsLocked, 
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 12 }}>
                 {!wsLocked && !job.is_cancelled && <button className={`btn btn-sm ${run.length ? "btn-ghost" : "btn-primary"}`} style={{ flex: "1 1 auto" }} onClick={() => setModal({ type: "start", job })}>{run.length ? "+ Mechanic" : list.length ? "▶ Resume" : "▶ Start"}</button>}
                 {!wsLocked && <button className="btn btn-ghost btn-sm" style={{ flex: "1 1 auto" }} onClick={() => setModal({ type: "note", job })}>📝 Memo / notify</button>}
+                {!wsLocked && !run.length && !job.is_cancelled && !job.is_problem && days > RECENT_DAYS && <button className="btn btn-ghost btn-sm" style={{ flex: "1 1 auto" }} title="The car is back: count the days again from a new date" onClick={() => setModal({ type: "reuse", job, days })}>🔄 Use again</button>}
                 <button className="btn btn-ghost btn-sm" style={{ flex: "1 1 auto" }} onClick={() => onOpenJob(job)}>Open job</button>
               </div>
             </div>
@@ -280,6 +320,7 @@ export function WorkTimerPage({ wsId, jobs = [], wsVehicles = [], me, wsLocked, 
 
       {modal?.type === "start" && <StartModal job={modal.job} me={me} names={names} running={running} jobName={jobName} onSave={(name) => start(modal.job, name)} onClose={() => setModal(null)} />}
       {modal?.type === "note" && <NoteModal job={modal.job} car={carOf(modal.job)} entry={modal.entry} about={modal.about} now={now} onSave={(v) => save(modal.job, modal.entry, v)} onClose={() => setModal(null)} />}
+      {modal?.type === "reuse" && <ReuseModal job={modal.job} days={modal.days} now={now} onSave={(date) => reuse(modal.job, date)} onClose={() => setModal(null)} />}
       {photos && <ImgLightbox urls={photos} onClose={() => setPhotos(null)} />}
     </div>
   );

@@ -12,3 +12,13 @@ export async function sendJobMessage({ wsId, jobId, me, to, body }) {
   });
   if (res && !Array.isArray(res) && (res.code || res.message)) throw new Error(res.message || "Could not save the message");
 }
+
+// Which messages each login sees as meant for them
+const FOR_ROLE = {
+  main:       ["owner", "reception", "parts", "all"],
+  manager:    ["reception", "parts", "all"],
+  estimator:  ["reception", "parts", "all"],
+  controller: ["controller", "all"],
+  mechanic:   ["mechanic", "all"],
+};
+export const isForMe = (m, me) => (FOR_ROLE[me.role] || ["all"]).includes(m.to_role) && !(m.from_name === me.name && m.from_role === me.role);

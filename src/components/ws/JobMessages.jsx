@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Overlay, MHead, FL } from "../shared.jsx";
 import { api } from "../../lib/api.js";
-import { JOB_MSG_TABLE as TABLE, sendJobMessage } from "../../lib/jobMessages.js";
+import { JOB_MSG_TABLE as TABLE, isForMe, sendJobMessage } from "../../lib/jobMessages.js";
 import { SetupNotice } from "./wsSetup.jsx";
 import { isDbError, isMissingTable } from "./wsUtil.js";
 
@@ -19,17 +19,9 @@ const TARGETS = [
   ["memo",       "📝 Memo only (notify nobody)"],
 ];
 const targetLabel = (k) => TARGETS.find(([id]) => id === k)?.[1] || k;
-const FOR_ROLE = {
-  main:       ["owner", "reception", "parts", "all"],
-  manager:    ["reception", "parts", "all"],
-  estimator:  ["reception", "parts", "all"],
-  controller: ["controller", "all"],
-  mechanic:   ["mechanic", "all"],
-};
 const ROLE_LABEL = { main: "Owner", manager: "Manager", estimator: "Estimator", controller: "Job controller", mechanic: "Mechanic" };
 const REPLY_TO = { main: "owner", manager: "reception", estimator: "reception", controller: "controller", mechanic: "mechanic" };
 
-const isForMe = (m, me) => (FOR_ROLE[me.role] || ["all"]).includes(m.to_role) && !(m.from_name === me.name && m.from_role === me.role);
 const when = (ts) => new Date(ts).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 // Loads messages now and again every minute while the page is on screen.
@@ -58,7 +50,7 @@ async function markDone(m, me, done) {
   if (isDbError(res)) throw new Error(res.message || "Could not update the message");
 }
 
-function MessageRow({ m, me, job, onOpenJob, onReply, onChanged }) {
+export function MessageRow({ m, me, job, onOpenJob, onReply, onChanged }) {
   const [busy, setBusy] = useState(false);
   const toggle = async () => {
     setBusy(true);

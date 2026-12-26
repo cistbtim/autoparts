@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { DriveImg, ImgLightbox } from "../shared.jsx";
+import { ImgLightbox } from "../shared.jsx";
 import { tk } from "../../lib/i18n.js";
+import { CarThumb } from "./CarThumb.jsx";
 import { carPhotos } from "./wsUtil.js";
 import { STAGES, fmtStay, stageDef, stageLabelKey, stageOf } from "../../lib/jobStages.js";
 
@@ -10,16 +11,6 @@ const card = { background: "var(--surface)", border: "1px solid var(--border)", 
 
 // One customer may be linked to the job, or only typed on the invoice
 const customerKey = (inv, job) => job?.workshop_customer_id || (inv.invoice_customer || job?.customer_name || inv.id).trim().toLowerCase();
-
-// Front photo of the car; the car icon stays visible when there is no photo or it cannot be loaded
-function CarThumb({ url, w = 72, h = 54 }) {
-  return (
-    <span style={{ position: "relative", flexShrink: 0, width: w, height: h, borderRadius: 8, overflow: "hidden", background: "var(--surface2)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20 }}>
-      <span aria-hidden="true" style={{ opacity: 0.4 }}>🚗</span>
-      {url && <DriveImg key={url} url={url} alt="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />}
-    </span>
-  );
-}
 
 // The estimator's start page: open jobs, customers who still owe, supplier prices still awaited, jobs ready to quote.
 export function EstimatorDashboard({ view, setView, jobs, wsVehicles, loading, invoices, requests, supplierQuotes, replies, full, fmt, onOpenJob, onRefresh }) {

@@ -269,7 +269,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
   const wsF  = wsId ? `&workshop_id=eq.${wsId}` : ""; // query filter
   const isBranchUser = BRANCH_ROLES.includes(role);
   const isMobileDevice = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.innerWidth<768;
-  const initTab = initialVehiclesMake&&role==="admin"?"vehicles":role==="customer"?"shop":role==="supplier"?"supplierParts":role==="licence_agent"?"licenceAgentQueue":(role==="car_sales"||role==="carsales_admin")?"carSalesListings":role==="shipper"?"orders":role==="stockman"?"inventory":role==="manager"?"stocktake":role==="workshop"?(wsEstimator?"wsdash":wsRole==="mechanic"?"workshop":"wsreport"):(role==="scrapyard"||role==="scrapyard_admin")?"sy_dashboard":(role==="rental"||role==="rental_admin")?"rental_dashboard":role==="branch_picker"?"orders":role==="branch_salesman"?"pos":role==="branch_admin"?"requestsKanban":role==="branch_manager"?"requestsKanban":isBranchUser?"inventory":role==="demo"?"inventory":role==="admin"?"requestsKanban":"dashboard";
+  const initTab = initialVehiclesMake&&role==="admin"?"vehicles":role==="customer"?"shop":role==="supplier"?"supplierParts":role==="licence_agent"?"licenceAgentQueue":(role==="car_sales"||role==="carsales_admin")?"carSalesListings":role==="shipper"?"orders":role==="stockman"?"inventory":role==="manager"?"stocktake":role==="workshop"?(wsEstimator||wsController?"wsdash":wsRole==="mechanic"?"workshop":"wsreport"):(role==="scrapyard"||role==="scrapyard_admin")?"sy_dashboard":(role==="rental"||role==="rental_admin")?"rental_dashboard":role==="branch_picker"?"orders":role==="branch_salesman"?"pos":role==="branch_admin"?"requestsKanban":role==="branch_manager"?"requestsKanban":isBranchUser?"inventory":role==="demo"?"inventory":role==="admin"?"requestsKanban":"dashboard";
   const [tab,setTab] = useState(initTab);
   // Remember which menu the user came from, so the WS Report can offer "← Back"
   const prevTabRef = useRef(null), curTabRef = useRef(initTab);
@@ -5566,7 +5566,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
       {
         id:"grp_ws_jobs", icon:"🔧", label:t.grpWorkshop||"Workshop — Jobs", roles:["workshop"], badge:pendingWsBookings,
         children:[
-          {id:"wsdash",      icon:"🏠",label:tk("edTitle"),   roles:["workshop"], wsRoles:["estimator"]},
+          {id:"wsdash",      icon:"🏠",label:tk("edTitle"),   roles:["workshop"], wsRoles:["estimator","controller"]},
           {id:"workshop",    icon:"🔧",label:t.wsJobs,       roles:["workshop"]},
           {id:"wstimer",     icon:"⏱️",label:t.wsWorkTimer||"Work Timer", roles:["workshop"], wsRoles:["main","manager","estimator","controller"]},
           {id:"wscustomers", icon:"👥",label:t.wsCustomers,  roles:["workshop"], wsRoles:["main","manager","estimator"]},
@@ -6247,6 +6247,12 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
             {/* Workshop: app-style bottom tabs — no hamburger */}
             {wsRole==="mechanic" ? (
               <>
+              {wsController&&(
+                <button className={`mob-nav-btn ${tab==="wsdash"?"on":""}`} onClick={()=>setTab("wsdash")} style={{position:"relative"}}>
+                  <span className="mi">🏠</span>
+                  <span style={{fontSize:9,marginTop:2}}>{tk("edTitle")}</span>
+                </button>
+              )}
               <button className={`mob-nav-btn ${tab==="workshop"?"on":""}`} onClick={()=>setTab("workshop")} style={{position:"relative"}}>
                 <span className="mi">🔧</span>
                 <span style={{fontSize:9,marginTop:2}}>Jobs</span>

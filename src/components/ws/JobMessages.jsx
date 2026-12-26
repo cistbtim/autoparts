@@ -22,11 +22,12 @@ const targetLabel = (k) => TARGETS.find(([id]) => id === k)?.[1] || k;
 const FOR_ROLE = {
   main:       ["owner", "reception", "parts", "all"],
   manager:    ["reception", "parts", "all"],
+  estimator:  ["reception", "parts", "all"],
   controller: ["controller", "all"],
   mechanic:   ["mechanic", "all"],
 };
-const ROLE_LABEL = { main: "Owner", manager: "Manager", controller: "Job controller", mechanic: "Mechanic" };
-const REPLY_TO = { main: "owner", manager: "reception", controller: "controller", mechanic: "mechanic" };
+const ROLE_LABEL = { main: "Owner", manager: "Manager", estimator: "Estimator", controller: "Job controller", mechanic: "Mechanic" };
+const REPLY_TO = { main: "owner", manager: "reception", estimator: "reception", controller: "controller", mechanic: "mechanic" };
 
 const isForMe = (m, me) => (FOR_ROLE[me.role] || ["all"]).includes(m.to_role) && !(m.from_name === me.name && m.from_role === me.role);
 const when = (ts) => new Date(ts).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });

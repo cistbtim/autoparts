@@ -419,6 +419,20 @@ export const T = {
     posNoPartsMatch: "No parts match",
     posRequestNewPart: "Request New Part",
     posTapToAddAnyway: "tap to add to quote anyway",
+    // Workshop job stages (see lib/jobStages.js)
+    stgNewJob: "New job", stg_to_check: "To check", stg_checking: "Checking", stg_sourcing: "Asking suppliers",
+    stg_to_quote: "Prepare quote", stg_await_customer: "Waiting for customer", stg_parts: "Waiting for parts",
+    stg_repair: "Repair", stg_done: "Done",
+    stgOwner: "Now with", stgRole_tech: "Inspection mechanic", stgRole_estimator: "Estimator", stgRole_mechanic: "Repair mechanic",
+    stgHere: "In this stage for", stgSinceStart: "counted from the day stages were switched on",
+    stgHistory: "Stage history", stgNoHistory: "No stage history yet.", stgLoadFailed: "Could not load the stage history. Check the connection.",
+    stgMoveFailed: "Could not change the stage",
+    tmKind: "Kind of work", tmKind_check: "Check / strip", tmKind_repair: "Repair",
+    wfTitle: "Job workflow", wfLite: "Simple", wfFull: "Full",
+    wfLiteHint: "One person runs everything: new job, supplier prices, quotation, customer, repair, done.",
+    wfFullHint: "All 8 stages with separate roles: inspection, estimator and repair.",
+    wfNote: "You can switch at any time. No job is lost or changed.",
+    roleEstimator: "Estimator", roleEstimatorHint: "quotes, ordering, payments",
   },
 };
 
@@ -449,6 +463,8 @@ export const tSt = (s) => {
   const map = _statusMaps[_currentLang];
   return map ? (map[s] || s) : s;
 };
+// Text for a normal translation key in the current language, for components that don't receive `t`
+export const tk = (key) => T[_currentLang]?.[key] ?? T.en[key] ?? key;
 // Translate a supplier-portal string (English text in, current language out; falls back to English)
 export const ts = (s) => T[_currentLang]?.["sp:" + s] || s;
 // Same as ts() for strings with {0} {1} ... placeholders filled from the extra arguments

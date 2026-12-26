@@ -1,7 +1,8 @@
 ﻿import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { api, tolerantWrite, setDemoMode, SUPABASE_URL, SUPABASE_KEY } from "./lib/api.js";
 import { getSettings, updateSettings, loadSettings, C, curSym } from "./lib/settings.js";
-import { T, registerLang, getLangs, setCurrentLang, tSt, ts } from "./lib/i18n.js";
+import { T, registerLang, getLangs, setCurrentLang, tSt, ts, tk } from "./lib/i18n.js";
+import { canAutoMove, hasStages, stageDef, stageOf } from "./lib/jobStages.js";
 import { sellPrice, nameWithTags, toImgUrl, toSaveUrl, toLogoUrl, extractDriveId, stripCacheBuster, toFullUrl, partPhotoUrls, today, fmtAmt, fmtDT, fmtD, makeId, makeToken, detectGeoLocation, waLink, mailLink, stripFlag, openPartLabelsWindow, normMake, REF_REFERRER_REWARD_DAYS } from "./lib/helpers.js";
 import { partNoKind, ensureLinks } from "./lib/partNo.js";
 import { ROLES, BRANCH_ROLES, OC, CATS_EN, CATS_ZH, CAR_MAKES, DEFAULT_CATS, getCategories, TRIAL_DAYS, getSubInfo, canAccess, CITY_PROVINCE } from "./lib/constants.js";
@@ -241,12 +242,15 @@ export default function App() {
 function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null}) {
   setCurrentLang(lang); // sync for tSt
   const role = user.role;
-  const wsSubRole = user.wsRole || "main"; // workshop sub-role: "main" | "manager" | "controller" | "mechanic"
+  const wsSubRole = user.wsRole || "main"; // workshop sub-role: "main" | "manager" | "estimator" | "controller" | "mechanic"
   // A job controller runs job progress but never sees money, so everywhere else in the app
   // they count as "mechanic" (every price/invoice screen is already closed to that role)
   // and wsController opens the few extra things they may do.
   const wsController = role==="workshop" && wsSubRole==="controller";
-  const wsRole = wsController ? "mechanic" : wsSubRole;
+  // An estimator works with quotes, orders and payments like a manager, but the reports, pay,
+  // car sales, licence and settings pages are closed (wsEstimator).
+  const wsEstimator = role==="workshop" && wsSubRole==="estimator";
+  const wsRole = wsController ? "mechanic" : wsEstimator ? "manager" : wsSubRole;
   // Admin "acting as" a workshop — lets admin assist a workshop (fix data, create jobs, etc.)
   // as that workshop's main user, without a separate login. Persisted so a page refresh
   // doesn't drop back to the aggregate all-workshops view mid-task.
@@ -265,7 +269,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
   const wsF  = wsId ? `&workshop_id=eq.${wsId}` : ""; // query filter
   const isBranchUser = BRANCH_ROLES.includes(role);
   const isMobileDevice = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.innerWidth<768;
-  const initTab = initialVehiclesMake&&role==="admin"?"vehicles":role==="customer"?"shop":role==="supplier"?"supplierParts":role==="licence_agent"?"licenceAgentQueue":(role==="car_sales"||role==="carsales_admin")?"carSalesListings":role==="shipper"?"orders":role==="stockman"?"inventory":role==="manager"?"stocktake":role==="workshop"?(wsRole==="mechanic"?"workshop":"wsreport"):(role==="scrapyard"||role==="scrapyard_admin")?"sy_dashboard":(role==="rental"||role==="rental_admin")?"rental_dashboard":role==="branch_picker"?"orders":role==="branch_salesman"?"pos":role==="branch_admin"?"requestsKanban":role==="branch_manager"?"requestsKanban":isBranchUser?"inventory":role==="demo"?"inventory":role==="admin"?"requestsKanban":"dashboard";
+  const initTab = initialVehiclesMake&&role==="admin"?"vehicles":role==="customer"?"shop":role==="supplier"?"supplierParts":role==="licence_agent"?"licenceAgentQueue":(role==="car_sales"||role==="carsales_admin")?"carSalesListings":role==="shipper"?"orders":role==="stockman"?"inventory":role==="manager"?"stocktake":role==="workshop"?(wsRole==="mechanic"||wsEstimator?"workshop":"wsreport"):(role==="scrapyard"||role==="scrapyard_admin")?"sy_dashboard":(role==="rental"||role==="rental_admin")?"rental_dashboard":role==="branch_picker"?"orders":role==="branch_salesman"?"pos":role==="branch_admin"?"requestsKanban":role==="branch_manager"?"requestsKanban":isBranchUser?"inventory":role==="demo"?"inventory":role==="admin"?"requestsKanban":"dashboard";
   const [tab,setTab] = useState(initTab);
   // Remember which menu the user came from, so the WS Report can offer "← Back"
   const prevTabRef = useRef(null), curTabRef = useRef(initTab);
@@ -2036,6 +2040,23 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
     }finally{setBusyMsg(null);}
   };
   // ── Workshop ──
+  // Moves a job to another stage. auto = follows from an action (price request sent, quotation sent, …):
+  // it only goes forward. The job is read fresh first, so an old screen never moves it backwards.
+  const stageActor=user.name||user.wsUsername||user.username||"Staff";
+  const moveJobStage=async(jobId,to,auto=false)=>{
+    if(!jobId) return false;
+    const rows=await api.fresh("workshop_jobs",`id=eq.${encodeURIComponent(jobId)}&select=*`).catch(()=>null);
+    const cur=Array.isArray(rows)?rows[0]:null;
+    const fail=(m)=>{ showToast(`❌ ${tk("stgMoveFailed")}${m?`: ${m}`:""}`,"err"); return false; };
+    if(!cur) return fail();
+    if(auto&&(cur.is_cancelled||!canAutoMove(stageOf(cur),to))) return true;
+    const patch=hasStages(cur)?{stage:to,stage_actor:stageActor}:{status:stageDef(to).status};
+    const res=await api.patch("workshop_jobs","id",jobId,patch).catch(e=>({message:e.message}));
+    if(res&&!Array.isArray(res)&&(res.code||res.message)) return fail(res.message||res.code);
+    const row=Array.isArray(res)&&res[0]?res[0]:{...cur,...patch};
+    setWorkshopJobs(p=>p.map(j=>j.id===jobId?{...j,...row}:j));
+    return true;
+  };
   const saveWorkshopJob=async(data, onProgress)=>{
     const chk=(r,label)=>{ if(r&&!Array.isArray(r)&&r.message){ throw new Error(`${label}: ${r.message}`); } return r; };
     try {
@@ -2103,7 +2124,9 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
         mechanic:str(d.mechanic),
         date_in:str(d.date_in)||new Date().toISOString().slice(0,10),
         date_out:str(d.date_out),
-        status:d.status||"Pending",
+        // Left out when this edit didn't change it, so saving a note never undoes a stage someone else just moved
+        status:d.id&&d.status&&workshopJobs.find(j=>j.id===d.id)?.status===d.status?undefined:(d.status||"Pending"),
+        stage_actor:workshopJobs.some(hasStages)?stageActor:undefined,
         return_reason:str(d.return_reason),
         parent_job_id:d.parent_job_id||null,
         is_problem:d.is_problem||false,
@@ -2267,7 +2290,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
     const res=await api.insert("workshop_invoices",payload);
     if(res&&!Array.isArray(res)&&(res.code||res.message))
       throw new Error(res.message||res.hint||res.code);
-    await api.patch("workshop_jobs","id",inv.job_id,{status:"Done"});
+    await api.patch("workshop_jobs","id",inv.job_id,{status:"Done",...(workshopJobs.some(hasStages)?{stage_actor:stageActor}:{})});
     await refreshTables("workshop_invoices","workshop_jobs"); showToast("Invoice created");
   };
   const updateWorkshopInvoice=async(id,data)=>{
@@ -2277,7 +2300,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
   };
   const deleteWorkshopInvoice=async(id,jobId)=>{
     await api.delete("workshop_invoices","id",id);
-    if(jobId) await api.patch("workshop_jobs","id",jobId,{status:"In Progress"});
+    if(jobId) await api.patch("workshop_jobs","id",jobId,{status:"In Progress",...(workshopJobs.some(hasStages)?{stage_actor:stageActor}:{})});
     await refreshTables("workshop_invoices","workshop_jobs"); showToast("Invoice deleted","err");
   };
   const saveWorkshopQuote=async(q)=>{
@@ -2297,6 +2320,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
       }
       showToast("Quote created");
     }
+    if(rest.job_id&&["sent","accepted"].includes(rest.status)) await moveJobStage(rest.job_id,"await_customer",true);
     await refreshTables("workshop_quotes");
     return savedId;
   };
@@ -2347,6 +2371,8 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
       let r2=await api.patch("workshop_quotes","id",quoteId,fallbackPayload);
       if(r2&&!Array.isArray(r2)&&r2.message) await api.patch("workshop_quotes","id",quoteId,core);
     }
+    const sentJobId=workshopQuotes.find(q=>q.id===quoteId)?.job_id;
+    if(sentJobId) await moveJobStage(sentJobId,"await_customer",true);
     await refreshTables("workshop_quotes");
     return token;
   };
@@ -2366,7 +2392,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
       notes:`Converted from Quote ${quote.id}${quote.notes?"\n"+quote.notes:""}`,
     });
     await api.patch("workshop_quotes","id",quote.id,{status:"converted"});
-    await api.patch("workshop_jobs","id",job.id,{status:"Done"});
+    await api.patch("workshop_jobs","id",job.id,{status:"Done",...(workshopJobs.some(hasStages)?{stage_actor:stageActor}:{})});
     await refreshTables("workshop_invoices","workshop_quotes","workshop_jobs"); showToast("Invoice created from quote");
   };
   const saveWorkshopCustomer=async(data)=>{
@@ -2719,6 +2745,10 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
     const anyDone=updatedItems.some(i=>(+i.received_qty||0)>0);
     await api.patch("ws_purchase_orders","id",poId,{status:allDone?"received":anyDone?"partial":po.status});
     await refreshTables("ws_purchase_orders","ws_po_items","ws_supplier_invoices","ws_supplier_invoice_items","workshop_stock");
+    // Every order for this job is in: the car can go to repair
+    const partsJob=po.job_id&&workshopJobs.find(j=>j.id===po.job_id);
+    if(allDone&&partsJob&&stageOf(partsJob)==="parts"&&!wsPurchaseOrders.some(p=>p.job_id===po.job_id&&p.id!==poId&&!["received","cancelled"].includes(p.status)))
+      await moveJobStage(po.job_id,"repair",true);
     showToast("Goods received & stock updated");
   };
 
@@ -5536,30 +5566,30 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
         id:"grp_ws_jobs", icon:"🔧", label:t.grpWorkshop||"Workshop — Jobs", roles:["workshop"], badge:pendingWsBookings,
         children:[
           {id:"workshop",    icon:"🔧",label:t.wsJobs,       roles:["workshop"]},
-          {id:"wstimer",     icon:"⏱️",label:t.wsWorkTimer||"Work Timer", roles:["workshop"], wsRoles:["main","manager","controller"]},
-          {id:"wscustomers", icon:"👥",label:t.wsCustomers,  roles:["workshop"], wsRoles:["main","manager"]},
+          {id:"wstimer",     icon:"⏱️",label:t.wsWorkTimer||"Work Timer", roles:["workshop"], wsRoles:["main","manager","estimator","controller"]},
+          {id:"wscustomers", icon:"👥",label:t.wsCustomers,  roles:["workshop"], wsRoles:["main","manager","estimator"]},
           {id:"wsbookings",  icon:"🗓️",label:t.wsBookings||"Bookings", roles:["workshop"], badge:pendingWsBookings},
-          {id:"wsreminders", icon:"🔔",label:t.wsReminders||"Service Reminders", roles:["workshop"], wsRoles:["main","manager"]},
-          {id:"wsquotations",icon:"📝",label:t.wsQuotations, roles:["workshop"], wsRoles:["main","manager"]},
-          {id:"wsinvoices",  icon:"🧾",label:t.wsInvoices,   roles:["workshop"], wsRoles:["main","manager"]},
-          {id:"wspayments",  icon:"💳",label:t.wsPayments,   roles:["workshop"], wsRoles:["main","manager"]},
+          {id:"wsreminders", icon:"🔔",label:t.wsReminders||"Service Reminders", roles:["workshop"], wsRoles:["main","manager","estimator"]},
+          {id:"wsquotations",icon:"📝",label:t.wsQuotations, roles:["workshop"], wsRoles:["main","manager","estimator"]},
+          {id:"wsinvoices",  icon:"🧾",label:t.wsInvoices,   roles:["workshop"], wsRoles:["main","manager","estimator"]},
+          {id:"wspayments",  icon:"💳",label:t.wsPayments,   roles:["workshop"], wsRoles:["main","manager","estimator"]},
           {id:"wsspareshop", icon:"🏪",label:t.wsSpareShop||"Spare Shop", roles:["workshop"]},
         ]
       },
       {
         id:"grp_ws_procurement", icon:"🏪", label:t.wsProcurement, roles:["workshop"],
         children:[
-          {id:"wssuppliers", icon:"🏪",label:t.wsSuppliers,                  roles:["workshop"], wsRoles:["main","manager"]},
-          {id:"wssuporders", icon:"📋",label:t.wsPurchaseOrders,             roles:["workshop"], wsRoles:["main","manager"]},
-          {id:"wssupinv",    icon:"🧾",label:t.wsSupInvoices, roles:["workshop"], wsRoles:["main","manager"]},
+          {id:"wssuppliers", icon:"🏪",label:t.wsSuppliers,                  roles:["workshop"], wsRoles:["main","manager","estimator"]},
+          {id:"wssuporders", icon:"📋",label:t.wsPurchaseOrders,             roles:["workshop"], wsRoles:["main","manager","estimator"]},
+          {id:"wssupinv",    icon:"🧾",label:t.wsSupInvoices, roles:["workshop"], wsRoles:["main","manager","estimator"]},
         ]
       },
       {
         id:"grp_ws_stock", icon:"📦", label:t.wsStockGroup, roles:["workshop"],
         children:[
-          {id:"wsstock",    icon:"📦",label:t.wsStock,    roles:["workshop"], wsRoles:["main","manager"]},
-          {id:"wstransfer", icon:"🔄",label:t.wsTransfer, roles:["workshop"], wsRoles:["main","manager"]},
-          {id:"wsservices", icon:"🔧",label:t.wsServices, roles:["workshop"], wsRoles:["main","manager"]},
+          {id:"wsstock",    icon:"📦",label:t.wsStock,    roles:["workshop"], wsRoles:["main","manager","estimator"]},
+          {id:"wstransfer", icon:"🔄",label:t.wsTransfer, roles:["workshop"], wsRoles:["main","manager","estimator"]},
+          {id:"wsservices", icon:"🔧",label:t.wsServices, roles:["workshop"], wsRoles:["main","manager","estimator"]},
         ]
       },
       {
@@ -5569,7 +5599,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
           {id:"wscarforsale",icon:"🏷️",label:"For Sale Cars",        roles:["workshop"], wsRoles:["main","manager"]},
           {id:"wscarsold",   icon:"🏁",label:"Sold Cars",            roles:["workshop"], wsRoles:["main","manager"]},
           {id:"wscarcancelled",icon:"❌",label:"Cancelled Sales",    roles:["workshop"], wsRoles:["main","manager"]},
-          {id:"wsdocs",      icon:"📎",label:t.wsDocs||"Documents", roles:["workshop"], wsRoles:["main","manager"]},
+          {id:"wsdocs",      icon:"📎",label:t.wsDocs||"Documents", roles:["workshop"], wsRoles:["main","manager","estimator"]},
           {id:"wsmatch",     icon:"🔎",label:"Scrapyard Match",       roles:["workshop"], wsRoles:["main","manager"]},
           {id:"wslicencerenewal",icon:"🪪",label:t.wsLicenceRenewal||"Licence Renewals",roles:["workshop"], wsRoles:["main","manager"]},
           {id:"wsstatement", icon:"📄",label:t.wsStatement,    roles:["workshop"], wsRoles:["main","manager"]},
@@ -6146,12 +6176,15 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
           },{
             label:t.wsAdmin,
             items:[
+              ...(wsEstimator?[{id:"wsdocs",icon:"📎",label:t.wsDocs||"Documents"}]:[]),
+              ...(wsEstimator?[]:[
               {id:"wsmechpay",  icon:"💼", label:"Mechanic Pay"},
               {id:"wscarforsale",icon:"🏷️", label:"For Sale Cars"},
               {id:"wscarsold",  icon:"🏁", label:"Sold Cars"},
               {id:"wscarcancelled",icon:"❌", label:"Cancelled Sales"},
               {id:"wsstatement",icon:"📄", label:t.wsStatement||"Statement"},
               {id:"wsreport",   icon:"📊", label:t.wsReport||"Report"},
+              ]),
               ...(wsRole==="main"?[{id:"wsprofile",icon:"⚙️",label:t.wsSettings||"Settings"}]:[]),
             ]
           }]:[]),
@@ -6167,7 +6200,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
                 <div style={{width:38,height:38,borderRadius:"50%",background:ROLES[role]?.bg,border:`2px solid ${ROLES[role]?.color}55`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:17,flexShrink:0}}>{ROLES[role]?.icon}</div>
                 <div style={{flex:1}}>
                   <div style={{fontSize:13,fontWeight:700,color:"var(--text)"}}>{user.name||user.username}</div>
-                  <span className="badge" style={{background:ROLES[role]?.bg,color:ROLES[role]?.color,fontSize:10,padding:"1px 8px"}}>{wsController?"job controller":wsRole}</span>
+                  <span className="badge" style={{background:ROLES[role]?.bg,color:ROLES[role]?.color,fontSize:10,padding:"1px 8px"}}>{wsController?"job controller":wsEstimator?(t.roleEstimator||"Estimator"):wsRole}</span>
                   {user.spare_shop_name&&<div style={{fontSize:11,color:"rgba(37,99,235,.8)",marginTop:3,display:"flex",alignItems:"center",gap:4}}>🏪 {user.spare_shop_name} <span style={{fontSize:10}}>🔒</span></div>}
                 </div>
                 <div style={{display:"flex",gap:4,flexWrap:"wrap"}}>
@@ -9231,7 +9264,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
             initialJobFilter={tab==="workshop"?workshopJobFilter:null}
             onConsumeInitialJobFilter={()=>setWorkshopJobFilter(null)}
             headerBookInTrigger={headerBookInTrigger}
-            onGoToScrapMatch={(jobId)=>{setScrapMatchJobId(jobId);setTab("wsmatch");}} scrapMatchJobId={scrapMatchJobId} onScrapMatchConsumed={()=>setScrapMatchJobId(null)}
+            onGoToScrapMatch={wsEstimator?undefined:(jobId)=>{setScrapMatchJobId(jobId);setTab("wsmatch");}} scrapMatchJobId={scrapMatchJobId} onScrapMatchConsumed={()=>setScrapMatchJobId(null)}
             onOpenJobFromMatch={(jobId)=>{setJobToOpen(jobId);setTab("workshop");}} initialOpenJobId={jobToOpen} onOpenJobConsumed={()=>setJobToOpen(null)}
             onFitmentsRemoved={(rows)=>setPartFitments(prev=>{const gone=new Set(rows.map(r=>`${r.part_id}|${r.vehicle_id}`));return prev.filter(f=>!gone.has(`${f.part_id}|${f.vehicle_id}`));})}
             onReturnToVehicle={role==="admin"?(make,model,searchKw)=>{setVehiclesJumpMake(make);setVehiclesJumpModel(model||null);setVehiclesJumpSearch(searchKw||"");setTab("vehicles");}:null}
@@ -9288,7 +9321,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
             onDeleteWsCustomer={deleteWorkshopCustomer}
             onSaveWsVehicle={saveWorkshopVehicle}
             onPatchWsVehicle={patchWsVehicleLocal}
-            onSubmitBuyoutOffer={submitWorkshopBuyoutOffer}
+            onSubmitBuyoutOffer={wsEstimator?undefined:submitWorkshopBuyoutOffer}
             onConfirmBuyoutOffer={confirmWorkshopBuyoutOffer}
             onDeleteWsVehicle={deleteWorkshopVehicle}
             onSaveWsStock={saveWsStockItem}
@@ -9302,6 +9335,8 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
             onDeleteWsDoc={deleteWsDocument}
             wsRole={wsRole}
             wsController={wsController}
+            wsEstimator={wsEstimator}
+            onMoveStage={moveJobStage}
             wsMe={{name:user.name||user.wsUsername||user.username||"Staff",role:wsSubRole}}
             wsId={wsId}
             role={role}
@@ -9320,8 +9355,8 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
             onSaveWsPurchaseOrder={saveWsPurchaseOrder}
             onDeleteWsPurchaseOrder={deleteWsPurchaseOrder}
             onReceiveWsPurchaseOrder={receiveWsPurchaseOrder}
-            wsLicenceRenewals={wsLicenceRenewals}
-            onSaveWsLicenceRenewal={saveWsLicenceRenewal}
+            wsLicenceRenewals={wsEstimator?[]:wsLicenceRenewals}
+            onSaveWsLicenceRenewal={wsEstimator?undefined:saveWsLicenceRenewal}
             onUpdateWsLicenceRenewal={updateWsLicenceRenewal}
             wsBookings={wsBookings}
             onPatchWsBooking={patchWsBooking}

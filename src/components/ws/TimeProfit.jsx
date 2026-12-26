@@ -3,7 +3,10 @@ import { Overlay, MHead } from "../shared.jsx";
 import { HelpIcon } from "../HelpIcon.jsx";
 import { api } from "../../lib/api.js";
 import { fmtAmt, makeId } from "../../lib/helpers.js";
+import { defaultKind, hasStages, stageOf } from "../../lib/jobStages.js";
+import { tk } from "../../lib/i18n.js";
 import { SetupNotice } from "./wsSetup.jsx";
+import { WorkKind } from "./WorkKind.jsx";
 import { fmtDur, isDbError, isMissingTable, jobFinancials } from "./wsUtil.js";
 
 const money = (n) => fmtAmt(Math.round((+n || 0) * 100) / 100);
@@ -46,7 +49,7 @@ const NAME_KEY = "ws_mech_name";
 const savedName = () => { try { return localStorage.getItem(NAME_KEY) || ""; } catch { return ""; } };
 
 // ── Card + pop-up on the job screen: timer, time log, and (for managers) profit ──
-export function JobTimeProfitCard({ job, items, wsId, wsRole, userName, wsLocked }) {
+export function JobTimeProfitCard({ job, items, wsId, wsRole, userName, wsLocked, full = false, onMoveStage }) {
   const { entries, missing, reload } = useTimeEntries(wsId, job?.id);
   const { pays, payMissing, reloadPays } = useLabourPay(wsId, job?.id);
   const [payEdit, setPayEdit] = useState({});   // labour item id -> { mechanic, pay } being edited
@@ -54,6 +57,9 @@ export function JobTimeProfitCard({ job, items, wsId, wsRole, userName, wsLocked
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [name, setName] = useState(() => savedName() || userName || job?.mechanic || "");
+  const [pickedKind, setKind] = useState(null); // null = follow the stage the job is in
+  const kind = pickedKind || defaultKind(full && hasStages(job), stageOf(job));
+  const kindField = hasStages(job) ? { kind } : {};
   const [mh, setMh] = useState("0");
   const [mm, setMm] = useState("30");
   const [busy, setBusy] = useState(false);
@@ -110,10 +116,11 @@ export function JobTimeProfitCard({ job, items, wsId, wsRole, userName, wsLocked
     if (!name.trim()) { setErr("Type the mechanic's name first."); return; }
     if (running.some(e => (e.mechanic_name || "").toLowerCase() === name.trim().toLowerCase())) { setErr(`${name.trim()} already has a timer running on this job.`); return; }
     setBusy(true); setErr("");
-    const res = await api.insert("ws_time_entries", { id: makeId("TE"), workshop_id: String(wsId), job_id: job.id, mechanic_name: name.trim(), started_at: new Date().toISOString() }).catch(e => ({ message: e.message }));
+    const res = await api.insert("ws_time_entries", { id: makeId("TE"), workshop_id: String(wsId), job_id: job.id, mechanic_name: name.trim(), started_at: new Date().toISOString(), ...kindField }).catch(e => ({ message: e.message }));
     setBusy(false);
     if (isDbError(res)) { fail(res); return; }
     reload();
+    onMoveStage?.(job.id, kind === "check" ? "checking" : "repair", true);
   };
   const stop = async (e) => {
     setBusy(true); setErr("");
@@ -127,7 +134,7 @@ export function JobTimeProfitCard({ job, items, wsId, wsRole, userName, wsLocked
     if (minutes <= 0) { setErr("Enter the time worked."); return; }
     setBusy(true); setErr("");
     const end = new Date(); const startD = new Date(end.getTime() - minutes * 60000);
-    const res = await api.insert("ws_time_entries", { id: makeId("TE"), workshop_id: String(wsId), job_id: job.id, mechanic_name: name.trim(), started_at: startD.toISOString(), ended_at: end.toISOString(), minutes, note: "manual" }).catch(e => ({ message: e.message }));
+    const res = await api.insert("ws_time_entries", { id: makeId("TE"), workshop_id: String(wsId), job_id: job.id, mechanic_name: name.trim(), started_at: startD.toISOString(), ended_at: end.toISOString(), minutes, note: "manual", ...kindField }).catch(e => ({ message: e.message }));
     setBusy(false);
     if (isDbError(res)) { fail(res); return; }
     reload();
@@ -173,6 +180,7 @@ export function JobTimeProfitCard({ job, items, wsId, wsRole, userName, wsLocked
 
           <span style={lbl}>Mechanic</span>
           <input className="inp" value={name} onChange={e => rememberName(e.target.value)} placeholder="Name" style={{ marginBottom: 10, fontSize: 16, fontWeight: 600 }}/>
+          {full && hasStages(job) && !mine && !wsLocked && <WorkKind value={kind} onChange={setKind} />}
           {!wsLocked && (mine
             ? <button className="btn" disabled={busy} onClick={() => stop(mine)} style={{ width: "100%", height: 54, fontSize: 17, fontWeight: 800, background: "linear-gradient(135deg,#dc2626,#ef4444)", color: "#fff", border: "none", borderRadius: 14 }}>⏹ Stop timer</button>
             : <button className="btn" disabled={busy || missing} onClick={start} style={{ width: "100%", height: 54, fontSize: 17, fontWeight: 800, background: "linear-gradient(135deg,#059669,#10b981)", color: "#fff", border: "none", borderRadius: 14 }}>▶ Start timer</button>)}
@@ -187,7 +195,7 @@ export function JobTimeProfitCard({ job, items, wsId, wsRole, userName, wsLocked
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontWeight: 700, fontSize: 14 }}>👷 {e.mechanic_name || "—"}{!e.ended_at && <span style={{ color: "#059669", marginLeft: 8, fontSize: 12 }}>● running</span>}</div>
                   <div style={{ fontSize: 11, color: "var(--text3)" }}>
-                    {new Date(e.started_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}{e.note === "manual" ? " · added by hand" : ""}
+                    {new Date(e.started_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}{e.kind ? ` · ${tk(`tmKind_${e.kind}`)}` : ""}{e.note === "manual" ? " · added by hand" : ""}
                   </div>
                 </div>
                 <div style={{ fontFamily: "Rajdhani,sans-serif", fontWeight: 800, fontSize: 18 }}>{fmtDur(entryMinutes(e, now))}</div>

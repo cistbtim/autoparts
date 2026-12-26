@@ -4,7 +4,7 @@ import { removeBackground } from "@imgly/background-removal";
 import { createWorker } from "tesseract.js";
 import { api, SUPABASE_URL, SUPABASE_KEY, uploadToStorage } from "../lib/api.js";
 import { C, curSym, getSettings, updateSettings } from "../lib/settings.js";
-import { T, tSt, registerLang } from "../lib/i18n.js";
+import { T, tSt, registerLang, tk } from "../lib/i18n.js";
 import { nameWithTags, fmtAmt, fmtDT, fmtD, makeId, today, toImgUrl, toFullUrl, toLogoUrl, detectGeoLocation, getGpsPoint,waLink, mailLink, openPartLabelsWindow, openShelfLabelWindow, nemigaVinUrl, isChineseVin, CHINACARMART_URL, workshopRegUrl } from "../lib/helpers.js";
 import { PartQuoteHistory, PartRfqGenerator } from "./PartNoTools.jsx";
 import { normPartNo } from "../lib/partNo.js";
@@ -195,7 +195,7 @@ export function WorkshopProfilePage({profile,onSave,wsRole="main",wsId,branches=
                 color:u.ws_role==="controller"?"var(--green)":u.ws_role==="manager"?"#8b5cf6":u.ws_role==="mechanic"?"var(--blue)":"#ff7a2e",
                 fontSize:12
               }}>
-                {u.ws_role==="controller"?"📋 Job controller":u.ws_role==="manager"?"👔 Manager":u.ws_role==="mechanic"?"🔧 Mechanic":"👑 Main"}
+                {u.ws_role==="estimator"?`🧮 ${tk("roleEstimator")}`:u.ws_role==="controller"?"📋 Job controller":u.ws_role==="manager"?"👔 Manager":u.ws_role==="mechanic"?"🔧 Mechanic":"👑 Main"}
               </span>
               <span style={{fontSize:11,padding:"2px 8px",borderRadius:5,
                 background:u.is_active?"rgba(52,211,153,.12)":"rgba(248,113,113,.12)",
@@ -220,6 +220,7 @@ export function WorkshopProfilePage({profile,onSave,wsRole="main",wsId,branches=
                   <select className="inp" value={userForm.ws_role} onChange={e=>setUserForm(p=>({...p,ws_role:e.target.value}))}>
                     <option value="mechanic">🔧 Mechanic (jobs + checklist only)</option>
                     <option value="controller">📋 Job controller (job progress + messages, no prices)</option>
+                    <option value="estimator">🧮 {tk("roleEstimator")} ({tk("roleEstimatorHint")})</option>
                     <option value="manager">👔 Manager (full workshop access)</option>
                   </select>
                 </div>
@@ -252,6 +253,22 @@ export function WorkshopProfilePage({profile,onSave,wsRole="main",wsId,branches=
         </div>
       <div className="card" style={{padding:20,display:"flex",flexDirection:"column",gap:14}}>
         {wsPTab==="shop"&&(<>
+        {/* Workflow: shown once the job stages SQL has been run */}
+        {wsRole==="main"&&"workflow_mode" in (profile||{})&&(
+          <div>
+            <FL label={tk("wfTitle")}/>
+            <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))",gap:8}}>
+              {[["lite","wfLite","wfLiteHint"],["full","wfFull","wfFullHint"]].map(([k,label,hint])=>(
+                <button key={k} type="button" aria-pressed={f.workflow_mode===k} onClick={()=>s("workflow_mode",k)}
+                  style={{textAlign:"left",padding:12,borderRadius:8,cursor:"pointer",fontFamily:"inherit",color:"var(--text)",background:"var(--surface2)",border:`2px solid ${f.workflow_mode===k?"var(--accent)":"var(--border)"}`}}>
+                  <b style={{fontSize:14}}>{f.workflow_mode===k?"● ":"○ "}{tk(label)}</b>
+                  <span style={{display:"block",fontSize:12,color:"var(--text2)",marginTop:4}}>{tk(hint)}</span>
+                </button>
+              ))}
+            </div>
+            <div style={{fontSize:12,color:"var(--text3)",marginTop:6}}>{tk("wfNote")}</div>
+          </div>
+        )}
         {/* Logo */}
         <div>
           <FL label="Workshop Logo"/>

@@ -3,7 +3,10 @@ import { Overlay, MHead, FL, DriveImg, ImgLightbox } from "../shared.jsx";
 import { api } from "../../lib/api.js";
 import { makeId } from "../../lib/helpers.js";
 import { sendJobMessage } from "../../lib/jobMessages.js";
+import { defaultKind, hasStages, stageOf } from "../../lib/jobStages.js";
+import { tk } from "../../lib/i18n.js";
 import { SetupNotice } from "./wsSetup.jsx";
+import { WorkKind } from "./WorkKind.jsx";
 import { fmtDur, isDbError, isMissingTable } from "./wsUtil.js";
 
 const TABLE = "ws_time_entries";
@@ -47,8 +50,9 @@ function Chips({ options, isOn, onPick }) {
   );
 }
 
-function StartModal({ job, me, names, running, jobName, onSave, onClose }) {
+function StartModal({ job, full, me, names, running, jobName, onSave, onClose }) {
   const [name, setName] = useState(job.assigned_to || job.mechanic || (me.role === "mechanic" ? me.name : ""));
+  const [kind, setKind] = useState(() => defaultKind(full && hasStages(job), stageOf(job)));
   const [busy, setBusy] = useState(false);
   const busyOn = running.filter((e) => same(e.mechanic_name, name) && name.trim());
   const already = busyOn.some((e) => e.job_id === job.id);
@@ -58,6 +62,7 @@ function StartModal({ job, me, names, running, jobName, onSave, onClose }) {
       <FL label="Mechanic *" />
       <input className="inp" list="ws-timer-names" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" />
       <datalist id="ws-timer-names">{names.map((n) => <option key={n} value={n} />)}</datalist>
+      {full && hasStages(job) && <div style={{ marginTop: 12 }}><WorkKind value={kind} onChange={setKind} /></div>}
       {busyOn.length > 0 && (
         <p style={{ fontSize: 13, color: already ? "var(--red)" : "#b45309", marginTop: 8 }}>
           {already ? `${name.trim()} already has a timer running on this car.` : `${name.trim()} still has a timer running on ${busyOn.map((e) => jobName(e.job_id)).join(", ")}.`}
@@ -66,7 +71,7 @@ function StartModal({ job, me, names, running, jobName, onSave, onClose }) {
       <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
         <button className="btn btn-ghost" style={{ flex: 1 }} onClick={onClose}>Cancel</button>
         <button className="btn btn-primary" style={{ flex: 2 }} disabled={busy || !name.trim() || already}
-          onClick={async () => { setBusy(true); if (!(await onSave(name.trim()))) setBusy(false); }}>{busy ? "Starting…" : "▶ Start timer"}</button>
+          onClick={async () => { setBusy(true); if (!(await onSave(name.trim(), kind))) setBusy(false); }}>{busy ? "Starting…" : "▶ Start timer"}</button>
       </div>
     </Overlay>
   );
@@ -142,7 +147,7 @@ function ReuseModal({ job, days, now, onSave, onClose }) {
   );
 }
 
-export function WorkTimerPage({ wsId, jobs = [], wsVehicles = [], me, wsLocked, modelOf, statusOf, onOpenJob, onSaveJob, onRefresh }) {
+export function WorkTimerPage({ wsId, jobs = [], wsVehicles = [], me, wsLocked, modelOf, statusOf, full = false, onOpenJob, onMoveStage, onRefresh }) {
   const [entries, setEntries] = useState([]);
   const [state, setState] = useState("loading"); // loading | ok | missing | failed
   const [now, setNow] = useState(() => Date.now());
@@ -199,12 +204,12 @@ export function WorkTimerPage({ wsId, jobs = [], wsVehicles = [], me, wsLocked, 
   const count = (k) => rows.filter((r) => r.current && r.kind === k).length;
   const names = [...new Set([...jobs.map((j) => j.assigned_to), ...entries.map((e) => e.mechanic_name)].filter(Boolean))];
 
-  const start = async (job, name) => {
-    const res = await api.insert(TABLE, { id: makeId("TE"), workshop_id: String(wsId), job_id: job.id, mechanic_name: name, started_at: new Date().toISOString() }).catch((e) => ({ message: e.message }));
+  const start = async (job, name, kind) => {
+    const res = await api.insert(TABLE, { id: makeId("TE"), workshop_id: String(wsId), job_id: job.id, mechanic_name: name, started_at: new Date().toISOString(), ...(hasStages(job) ? { kind } : {}) }).catch((e) => ({ message: e.message }));
     if (isDbError(res)) { alert("Could not start the timer: " + (res.message || res.code)); return false; }
     setModal(null); setNow(Date.now());
     await reload();
-    if (job.status === "Pending") await onSaveJob({ ...job, status: "In Progress" });
+    await onMoveStage?.(job.id, kind === "check" ? "checking" : "repair", true);
     return true;
   };
   const reuse = async (job, date) => {
@@ -287,7 +292,7 @@ export function WorkTimerPage({ wsId, jobs = [], wsVehicles = [], me, wsLocked, 
                 return (
                   <div key={e.id} style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10, padding: "8px 10px", borderRadius: 8, background: forgot ? "rgba(251,191,36,.15)" : "rgba(52,211,153,.12)" }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 12, fontWeight: 700 }}>👷 {e.mechanic_name || "—"}</div>
+                      <div style={{ fontSize: 12, fontWeight: 700 }}>👷 {e.mechanic_name || "—"}{e.kind ? ` · ${tk(`tmKind_${e.kind}`)}` : ""}</div>
                       {forgot
                         ? <div style={{ fontSize: 12, color: "#b45309" }}>⚠️ Running since {since(e.started_at)}. Forgot to stop?</div>
                         : <div style={{ fontFamily: "Rajdhani,sans-serif", fontWeight: 700, fontSize: 24, lineHeight: 1.1, fontVariantNumeric: "tabular-nums" }}>{clock(min)}</div>}
@@ -305,7 +310,7 @@ export function WorkTimerPage({ wsId, jobs = [], wsVehicles = [], me, wsLocked, 
                   {!wsLocked && realNote(last) && <button className="btn btn-ghost btn-sm" style={{ fontWeight: 700 }} onClick={() => setModal({ type: "note", job, about: realNote(last) })}>💬 Message</button>}
                 </div>
               )}
-              {list.length > 0 && !run.some((e) => runMin(e, now) > FORGOTTEN_MIN) && <div style={{ fontSize: 12, color: "var(--text3)", marginTop: 6 }}>Total worked: <b>{fmtDur(total)}</b></div>}
+              {list.length > 0 && !run.some((e) => runMin(e, now) > FORGOTTEN_MIN) && <div style={{ fontSize: 12, color: "var(--text3)", marginTop: 6 }}>Total worked: <b>{fmtDur(total)}</b>{["check", "repair"].map((k) => [k, list.filter((e) => e.kind === k).reduce((s, e) => s + (e.ended_at ? +e.minutes || 0 : runMin(e, now)), 0)]).filter(([, m]) => m > 0).map(([k, m]) => ` · ${tk(`tmKind_${k}`)} ${fmtDur(m)}`).join("")}</div>}
 
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 12 }}>
                 {!wsLocked && !job.is_cancelled && <button className={`btn btn-sm ${run.length ? "btn-ghost" : "btn-primary"}`} style={{ flex: "1 1 auto" }} onClick={() => setModal({ type: "start", job })}>{run.length ? "+ Mechanic" : list.length ? "▶ Resume" : "▶ Start"}</button>}
@@ -318,7 +323,7 @@ export function WorkTimerPage({ wsId, jobs = [], wsVehicles = [], me, wsLocked, 
         })}
       </div>
 
-      {modal?.type === "start" && <StartModal job={modal.job} me={me} names={names} running={running} jobName={jobName} onSave={(name) => start(modal.job, name)} onClose={() => setModal(null)} />}
+      {modal?.type === "start" && <StartModal job={modal.job} full={full} me={me} names={names} running={running} jobName={jobName} onSave={(name, kind) => start(modal.job, name, kind)} onClose={() => setModal(null)} />}
       {modal?.type === "note" && <NoteModal job={modal.job} car={carOf(modal.job)} entry={modal.entry} about={modal.about} now={now} onSave={(v) => save(modal.job, modal.entry, v)} onClose={() => setModal(null)} />}
       {modal?.type === "reuse" && <ReuseModal job={modal.job} days={modal.days} now={now} onSave={(date) => reuse(modal.job, date)} onClose={() => setModal(null)} />}
       {photos && <ImgLightbox urls={photos} onClose={() => setPhotos(null)} />}

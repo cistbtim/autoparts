@@ -3,7 +3,7 @@ import { createWorker } from "tesseract.js";
 import { api, SUPABASE_URL, SUPABASE_KEY, uploadToStorage, deleteFromStorage } from "../lib/api.js";
 import { getSettings, C, curSym } from "../lib/settings.js";
 import { sellPrice, effMarkupPct, quoteViewText, DEFAULT_QUOTE_VIEW, fmtAmt, fmtDT, fmtD, makeId, makeToken, today, toImgUrl, partPhotoUrls, waLink, REF_NEWCOMER_BONUS_DAYS, REF_REFERRER_REWARD_DAYS, normMake, openLabelWindow, openPartLabelsWindow, openShelfLabelWindow, parseComboItems, justBrakesUrl, justBrakesHasMakePage, SAFELINE_BRAKES_URL, nemigaVinUrl, isChineseVin, CHINACARMART_URL } from "../lib/helpers.js";
-import { tSt } from "../lib/i18n.js";
+import { tSt, tk } from "../lib/i18n.js";
 import { hasStages, isFullFlow } from "../lib/jobStages.js";
 import { partNoKind, normPartNo, KIND_LABEL, findPartsByNos, searchParts, createPartForNo } from "../lib/partNo.js";
 import { CSS } from "../styles.js";
@@ -36,6 +36,7 @@ import { JobMessagesCard, JobControlStrip } from "./ws/JobMessages.jsx";
 import { useMileageCheck } from "./ws/MileageCheck.jsx";
 import { WorkTimerPage } from "./ws/WorkTimer.jsx";
 import { StageBar } from "./ws/StageBar.jsx";
+import { EstimatorDashboard } from "./ws/EstimatorDashboard.jsx";
 import { QuoteInfoCheckModal } from "./ws/QuoteInfoCheck.jsx";
 import { checkQuoteInfo } from "../lib/quoteInfo.js";
 
@@ -117,9 +118,10 @@ function quoteSync(q, items) {
 // Voice message toolbar button is hidden for now (feature kept intact) — set to true to bring it back.
 const SHOW_VOICE_BUTTON = false;
 
-export function WorkshopPage({onMoveStage,wsEstimator=false,jobs,jobsLoading=false,jobItems,invoices,quotes=[],parts=[],partFitments=[],vehicles=[],onRefreshVehicles,wsCustomers=[],wsVehicles=[],wsStock=[],wsServices=[],wsSuppliers=[],wsSupplierRequests=[],wsSupplierQuotes=[],wsSupplierInvoices=[],wsSupplierInvItems=[],wsSupplierPayments=[],wsSupplierReturns=[],wsDocs=[],settings,initialTab,ads=[],userCtx=null,onSaveJob,onDeleteJob,onMoveJob,onSaveItem,onDeleteItem,onSaveInvoice,onUpdateInvoice,onDeleteInvoice,onSaveQuote,onDeleteQuote,onConvertQuoteToInvoice,onSendQuoteForApproval,suppliers=[],onSaveWsCustomer,onDeleteWsCustomer,onSaveWsVehicle,onPatchWsVehicle,onDeleteWsVehicle,onSubmitBuyoutOffer,onConfirmBuyoutOffer,onSaveWsStock,onDeleteWsStock,onAdjustWsStock,onSaveWsService,onDeleteWsService,onSaveWsSupplier,onDeleteWsSupplier,onImportWsSuppliers,onApplySupplierPrice,onSaveWsSupplierRequest,onDeleteWsSupplierRequest,onSaveWsSupplierQuote,onSaveWsSupplierInvoice,onDeleteWsSupplierInvoice,onSaveWsSupplierPayment,onDeleteWsSupplierPayment,onSaveWsSupplierReturn,onSaveWsTransfer,onSaveWsDoc,onDeleteWsDoc,wsRole="main",wsController=false,wsMe=null,wsId=null,wsProfiles=[],wsFriends=[],onAddWsFriend,onRemoveWsFriend,wsSqReplies=[],wsPurchaseOrders=[],wsPoItems=[],onGenerateWsQuoteLink,onSaveWsPurchaseOrder,onDeleteWsPurchaseOrder,onReceiveWsPurchaseOrder,wsLicenceRenewals=[],onSaveWsLicenceRenewal,onUpdateWsLicenceRenewal,wsBookings=[],onPatchWsBooking,onSaveWsBooking,onDeleteWsBooking,onRefreshBookings,onRefresh,onRefreshJobsBoard,onSubmitFeedback,wsProfile={},onSaveWsProfile,subActive=false,branches=[],onPlaceShopOrder,wsShopRequests=[],onSaveWsShopRequest,t,lang,wsLocked=false,wsDaysLeft=null,wsExpiresAt=null,wsSubStatus=null,onGoToReport,onGoBackFromReport,onGoToJobs,onGoToSpareShopTab,onEditPart,onDeletePart,onAddPart,role=null,actingAsWsId="",onSwitchActingAsWorkshop,onDeleteWorkshopAccount,users=[],initialJobFilter=null,onConsumeInitialJobFilter,onReturnToVehicle,headerBookInTrigger=0,onFitmentsRemoved,onGoToScrapMatch,scrapMatchJobId=null,onScrapMatchConsumed,onOpenJobFromMatch,initialOpenJobId=null,onOpenJobConsumed}) {
+export function WorkshopPage({onRefreshDash,onMoveStage,wsEstimator=false,jobs,jobsLoading=false,jobItems,invoices,quotes=[],parts=[],partFitments=[],vehicles=[],onRefreshVehicles,wsCustomers=[],wsVehicles=[],wsStock=[],wsServices=[],wsSuppliers=[],wsSupplierRequests=[],wsSupplierQuotes=[],wsSupplierInvoices=[],wsSupplierInvItems=[],wsSupplierPayments=[],wsSupplierReturns=[],wsDocs=[],settings,initialTab,ads=[],userCtx=null,onSaveJob,onDeleteJob,onMoveJob,onSaveItem,onDeleteItem,onSaveInvoice,onUpdateInvoice,onDeleteInvoice,onSaveQuote,onDeleteQuote,onConvertQuoteToInvoice,onSendQuoteForApproval,suppliers=[],onSaveWsCustomer,onDeleteWsCustomer,onSaveWsVehicle,onPatchWsVehicle,onDeleteWsVehicle,onSubmitBuyoutOffer,onConfirmBuyoutOffer,onSaveWsStock,onDeleteWsStock,onAdjustWsStock,onSaveWsService,onDeleteWsService,onSaveWsSupplier,onDeleteWsSupplier,onImportWsSuppliers,onApplySupplierPrice,onSaveWsSupplierRequest,onDeleteWsSupplierRequest,onSaveWsSupplierQuote,onSaveWsSupplierInvoice,onDeleteWsSupplierInvoice,onSaveWsSupplierPayment,onDeleteWsSupplierPayment,onSaveWsSupplierReturn,onSaveWsTransfer,onSaveWsDoc,onDeleteWsDoc,wsRole="main",wsController=false,wsMe=null,wsId=null,wsProfiles=[],wsFriends=[],onAddWsFriend,onRemoveWsFriend,wsSqReplies=[],wsPurchaseOrders=[],wsPoItems=[],onGenerateWsQuoteLink,onSaveWsPurchaseOrder,onDeleteWsPurchaseOrder,onReceiveWsPurchaseOrder,wsLicenceRenewals=[],onSaveWsLicenceRenewal,onUpdateWsLicenceRenewal,wsBookings=[],onPatchWsBooking,onSaveWsBooking,onDeleteWsBooking,onRefreshBookings,onRefresh,onRefreshJobsBoard,onSubmitFeedback,wsProfile={},onSaveWsProfile,subActive=false,branches=[],onPlaceShopOrder,wsShopRequests=[],onSaveWsShopRequest,t,lang,wsLocked=false,wsDaysLeft=null,wsExpiresAt=null,wsSubStatus=null,onGoToReport,onGoBackFromReport,onGoToJobs,onGoToSpareShopTab,onEditPart,onDeletePart,onAddPart,role=null,actingAsWsId="",onSwitchActingAsWorkshop,onDeleteWorkshopAccount,users=[],initialJobFilter=null,onConsumeInitialJobFilter,onReturnToVehicle,headerBookInTrigger=0,onFitmentsRemoved,onGoToScrapMatch,scrapMatchJobId=null,onScrapMatchConsumed,onOpenJobFromMatch,initialOpenJobId=null,onOpenJobConsumed}) {
   const [view,           setView]           = useState("list");
   const [activeJob,      setActiveJob]      = useState(null);
+  const [dashView,       setDashView]       = useState("open"); // estimator dashboard: list to come back to after a job
   const [editJob,        setEditJob]        = useState(null);
   const [filterSt,       setFilterSt]       = useState("__all__");
   const [filterGrp,      setFilterGrp]      = useState("__all__"); // work type
@@ -534,7 +536,7 @@ export function WorkshopPage({onMoveStage,wsEstimator=false,jobs,jobsLoading=fal
         onDeleteWsService={onDeleteWsService}
         onSaveWsSupplier={onSaveWsSupplier}
         onApplySupplierPrice={onApplySupplierPrice}
-        onBack={()=>{ setView("list"); setActiveJob(null); setWsTab(p=>p==="wstimer"?p:"jobs"); }}
+        onBack={()=>{ setView("list"); setActiveJob(null); setWsTab(p=>p==="wstimer"||p==="wsdash"?p:"jobs"); }}
         onSaveJob={async(d,onProgress)=>{ const savedId=await onSaveJob(d,onProgress); setActiveJob({...activeJob,...d}); return savedId; }}
         onDeleteJob={async()=>{ await onDeleteJob(activeJob.id); setView("list"); setActiveJob(null); }}
         onMoveJob={async(targetWsId)=>{ await onMoveJob(activeJob.id,targetWsId); setView("list"); setActiveJob(null); }}
@@ -591,6 +593,7 @@ export function WorkshopPage({onMoveStage,wsEstimator=false,jobs,jobsLoading=fal
     ...(wsController?[["wstimer", "⏱️ Work Timer", null]]:[]),
   ] : [
     ["jobs",       "🔧 Jobs",        jobs.length],
+    ...(wsEstimator?[["wsdash", `🏠 ${tk("edTitle")}`, null]]:[]),
     ["wstimer",    "⏱️ Work Timer",  null],
     ["customers",  "👥 Customers",   wsCustomers.length],
     ["wsbookings", wsBookings.filter(b=>b.status==="pending").length>0?`🗓️ Bookings 🔔`:"🗓️ Bookings", wsBookings.filter(b=>b.status!=="deleted").length||null],
@@ -2692,6 +2695,11 @@ ${inv&&showMoney?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>$
       )}
 
       {/* ══════════════ WORK TIMER TAB ══════════════ */}
+      {wsTab==="wsdash"&&wsEstimator&&(
+        <EstimatorDashboard view={dashView} setView={setDashView} jobs={jobs} wsVehicles={wsVehicles} loading={jobsLoading} invoices={invoices} requests={wsSupplierRequests} supplierQuotes={wsSupplierQuotes} replies={wsSqReplies}
+          full={isFullFlow(wsProfile)} fmt={fmt} onRefresh={onRefreshDash}
+          onOpenJob={(j,showInquiries)=>{ if(showInquiries) setOpenInqOnJob(true); setJobDetailTab("menu"); setActiveJob(j); setView("job"); }}/>
+      )}
       {wsTab==="wstimer"&&(
         <WorkTimerPage full={isFullFlow(wsProfile)} onMoveStage={onMoveStage} statusOf={kanbanSt} wsId={wsId} jobs={jobs} wsVehicles={wsVehicles} me={wsMe} wsLocked={wsLocked} onSaveJob={onSaveJob} onRefresh={onRefreshJobsBoard}
           modelOf={j=>resolveCarModel(vehicles,j.vehicle_make,j.vehicle_model)}

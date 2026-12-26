@@ -111,3 +111,7 @@ export function jobFinancials(items = [], pays = []) {
   const profit = revenue - partsCost - labourCost;
   return { revenue, partsCost, labourCost, labourRevenue, partsRevenue, partsNoCost, profit, margin: revenue > 0 ? (profit / revenue) * 100 : 0 };
 }
+
+const PHOTO_FIELDS = ["photo_front", "photo_front_left", "photo_front_right", "photo_side", "photo_left", "photo_right", "photo_rear", "photo_rear_left", "photo_rear_right"];
+// All photos of a car (workshop_vehicles row), front first
+export const carPhotos = (v) => (v ? [...new Set(PHOTO_FIELDS.map((f) => v[f]).filter(Boolean))] : []);

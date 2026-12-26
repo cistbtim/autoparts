@@ -91,7 +91,7 @@ const APP_UPDATE_DATE = __BUILD_DATE__;
 // Every tab id rendered by <WorkshopPage> — shared between the tab gate below and
 // the tablet-only compact-header logic (hides the big global brand strip and lets
 // WorkshopPage show its own combined logo+ad row instead, see .ws-compact-header).
-const WS_TAB_IDS = ["workshop","wstimer","wscustomers","wsbookings","wsreminders","wsquotations","wsinvoices","wspayments","wsstock","wsservices","wssuppliers","wssuporders","wssupinv","wstransfer","wsstatement","wsreport","wsspareshop","wsdocs","wslicencerenewal","wsmatch","wsmechpay","wscarforsale","wscarsold","wscarcancelled"];
+const WS_TAB_IDS = ["wsdash","workshop","wstimer","wscustomers","wsbookings","wsreminders","wsquotations","wsinvoices","wspayments","wsstock","wsservices","wssuppliers","wssuporders","wssupinv","wstransfer","wsstatement","wsreport","wsspareshop","wsdocs","wslicencerenewal","wsmatch","wsmechpay","wscarforsale","wscarsold","wscarcancelled"];
 
 // ── Root ──────────────────────────────────────────────────────
 // Mirror horizontal scrollbar shown ABOVE a wide table so users at the top of a
@@ -269,7 +269,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
   const wsF  = wsId ? `&workshop_id=eq.${wsId}` : ""; // query filter
   const isBranchUser = BRANCH_ROLES.includes(role);
   const isMobileDevice = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.innerWidth<768;
-  const initTab = initialVehiclesMake&&role==="admin"?"vehicles":role==="customer"?"shop":role==="supplier"?"supplierParts":role==="licence_agent"?"licenceAgentQueue":(role==="car_sales"||role==="carsales_admin")?"carSalesListings":role==="shipper"?"orders":role==="stockman"?"inventory":role==="manager"?"stocktake":role==="workshop"?(wsRole==="mechanic"||wsEstimator?"workshop":"wsreport"):(role==="scrapyard"||role==="scrapyard_admin")?"sy_dashboard":(role==="rental"||role==="rental_admin")?"rental_dashboard":role==="branch_picker"?"orders":role==="branch_salesman"?"pos":role==="branch_admin"?"requestsKanban":role==="branch_manager"?"requestsKanban":isBranchUser?"inventory":role==="demo"?"inventory":role==="admin"?"requestsKanban":"dashboard";
+  const initTab = initialVehiclesMake&&role==="admin"?"vehicles":role==="customer"?"shop":role==="supplier"?"supplierParts":role==="licence_agent"?"licenceAgentQueue":(role==="car_sales"||role==="carsales_admin")?"carSalesListings":role==="shipper"?"orders":role==="stockman"?"inventory":role==="manager"?"stocktake":role==="workshop"?(wsEstimator?"wsdash":wsRole==="mechanic"?"workshop":"wsreport"):(role==="scrapyard"||role==="scrapyard_admin")?"sy_dashboard":(role==="rental"||role==="rental_admin")?"rental_dashboard":role==="branch_picker"?"orders":role==="branch_salesman"?"pos":role==="branch_admin"?"requestsKanban":role==="branch_manager"?"requestsKanban":isBranchUser?"inventory":role==="demo"?"inventory":role==="admin"?"requestsKanban":"dashboard";
   const [tab,setTab] = useState(initTab);
   // Remember which menu the user came from, so the WS Report can offer "← Back"
   const prevTabRef = useRef(null), curTabRef = useRef(initTab);
@@ -1432,6 +1432,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
   // (status, item/quote/invoice badges). Deliberately skips the other ~18 workshop tables that
   // refreshWorkshopData covers, so polling every 30s doesn't reintroduce the full-refetch cost.
   const refreshJobsBoard=useCallback(()=>refreshTables("workshop_jobs","workshop_job_items","workshop_quotes","workshop_invoices"),[refreshTables]);
+  const refreshEstimatorDash=useCallback(()=>refreshTables("workshop_jobs","workshop_invoices","workshop_quotes","ws_supplier_requests","ws_supplier_quotes","ws_sq_replies"),[refreshTables]);
 
   const refreshLoginLogs=useCallback(async()=>{
     setLoginLogsLoading(true);
@@ -2956,7 +2957,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
   useEffect(()=>{
     if(!(role==="workshop"||role==="admin"||role==="manager")) return;
     const isWorkshopUser = role==="workshop";
-    const WORKSHOP_TABS=["workshop","wscustomers","wsbookings","wsquotations","wsinvoices","wspayments","wsstock","wsservices","wssuppliers","wssuporders","wssupinv","wstransfer","wsstatement","wsreport","wsspareshop"];
+    const WORKSHOP_TABS=["wsdash","workshop","wscustomers","wsbookings","wsquotations","wsinvoices","wspayments","wsstock","wsservices","wssuppliers","wssuporders","wssupinv","wstransfer","wsstatement","wsreport","wsspareshop"];
     const baseTitle=document.title;
     let flashTimer=null;
     const stopFlash=()=>{ if(flashTimer){ clearInterval(flashTimer); flashTimer=null; document.title=baseTitle; } };
@@ -5565,6 +5566,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
       {
         id:"grp_ws_jobs", icon:"🔧", label:t.grpWorkshop||"Workshop — Jobs", roles:["workshop"], badge:pendingWsBookings,
         children:[
+          {id:"wsdash",      icon:"🏠",label:tk("edTitle"),   roles:["workshop"], wsRoles:["estimator"]},
           {id:"workshop",    icon:"🔧",label:t.wsJobs,       roles:["workshop"]},
           {id:"wstimer",     icon:"⏱️",label:t.wsWorkTimer||"Work Timer", roles:["workshop"], wsRoles:["main","manager","estimator","controller"]},
           {id:"wscustomers", icon:"👥",label:t.wsCustomers,  roles:["workshop"], wsRoles:["main","manager","estimator"]},
@@ -6152,6 +6154,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
             label:t.grpWorkshop||"Jobs",
             items:[
               {id:"wsspareshop",icon:"🏪",label:t.wsSpareShop||"Spare Shop"},
+              ...(wsEstimator?[{id:"wscustomers",icon:"👥",label:t.wsCustomers||"Customers"}]:[]),
               ...(wsRole!=="mechanic"?[
                 {id:"wstimer", icon:"⏱️", label:t.wsWorkTimer||"Work Timer"},
                 {id:"wsreminders", icon:"🔔", label:t.wsReminders||"Service Reminders"},
@@ -6256,7 +6259,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
               )}
               </>
             ) : (
-              [{id:"workshop",icon:"🔧",label:"Jobs"},{id:"wscustomers",icon:"👥",label:"Customers"},{id:"wsquotations",icon:"📝",label:"Quotes"},{id:"wsinvoices",icon:"🧾",label:"Invoices"}].map(n=>(
+              [...(wsEstimator?[{id:"wsdash",icon:"🏠",label:tk("edTitle")}]:[]),{id:"workshop",icon:"🔧",label:"Jobs"},...(wsEstimator?[]:[{id:"wscustomers",icon:"👥",label:"Customers"}]),{id:"wsquotations",icon:"📝",label:"Quotes"},{id:"wsinvoices",icon:"🧾",label:"Invoices"}].map(n=>(
                 <button key={n.id} className={`mob-nav-btn ${tab===n.id?"on":""}`} onClick={()=>setTab(n.id)} style={{position:"relative"}}>
                   <span className="mi">{n.icon}</span>
                   <span style={{fontSize:9,marginTop:2}}>{n.label}</span>
@@ -6332,7 +6335,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
             // Bookings, Invoices...) — reuse the same labels already shown for these
             // in the sidebar so the header actually reflects which page you're on.
             const WS_PAGE_TITLES={
-              workshop:t.wsJobs||"Jobs", wstimer:t.wsWorkTimer||"Work Timer", wscustomers:t.wsCustomers||"Customers", wsbookings:t.wsBookings||"Bookings", wsreminders:t.wsReminders||"Service Reminders",
+              wsdash:tk("edTitle"), workshop:t.wsJobs||"Jobs", wstimer:t.wsWorkTimer||"Work Timer", wscustomers:t.wsCustomers||"Customers", wsbookings:t.wsBookings||"Bookings", wsreminders:t.wsReminders||"Service Reminders",
               wsquotations:t.wsQuotations||"Quotations", wsinvoices:t.wsInvoices||"Invoices", wspayments:t.wsPayments||"Payments",
               wsstock:t.wsStock||"WS Stock", wsservices:t.wsServices||"Services", wssuppliers:t.wsSuppliers||"Suppliers",
               wssuporders:t.wsPurchaseOrders||"Purchase Orders", wssupinv:t.wsSupInvoices||"Supplier Inv", wstransfer:t.wsTransfer||"Transfer",
@@ -9260,7 +9263,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
         {WS_TAB_IDS.includes(tab)&&(role==="admin"||role==="manager"||role==="workshop")&&(
           <WorkshopPage
             key={tab}
-            initialTab={tab==="workshop"?"jobs":tab==="wstimer"?"wstimer":tab==="wscustomers"?"customers":tab==="wsbookings"?"wsbookings":tab==="wsreminders"?"wsreminders":tab==="wsquotations"?"quotations":tab==="wsinvoices"?"invoices":tab==="wspayments"?"payments":tab==="wsstock"?"wsstock":tab==="wsservices"?"wsservices":tab==="wssuppliers"?"wssuppliers":tab==="wssuporders"?"wssuporders":tab==="wssupinv"?"wssupinv":tab==="wstransfer"?"wstransfer":tab==="wsstatement"?"statement":tab==="wsspareshop"?"spareshop":tab==="wsdocs"?"wsdocs":tab==="wsmechpay"?"wsmechpay":tab==="wslicencerenewal"?"wslicencerenewal":tab==="wsmatch"?"wsmatch":tab==="wscarforsale"||tab==="wscarsold"||tab==="wscarcancelled"?tab:"report"}
+            initialTab={tab==="workshop"?"jobs":tab==="wsdash"?"wsdash":tab==="wstimer"?"wstimer":tab==="wscustomers"?"customers":tab==="wsbookings"?"wsbookings":tab==="wsreminders"?"wsreminders":tab==="wsquotations"?"quotations":tab==="wsinvoices"?"invoices":tab==="wspayments"?"payments":tab==="wsstock"?"wsstock":tab==="wsservices"?"wsservices":tab==="wssuppliers"?"wssuppliers":tab==="wssuporders"?"wssuporders":tab==="wssupinv"?"wssupinv":tab==="wstransfer"?"wstransfer":tab==="wsstatement"?"statement":tab==="wsspareshop"?"spareshop":tab==="wsdocs"?"wsdocs":tab==="wsmechpay"?"wsmechpay":tab==="wslicencerenewal"?"wslicencerenewal":tab==="wsmatch"?"wsmatch":tab==="wscarforsale"||tab==="wscarsold"||tab==="wscarcancelled"?tab:"report"}
             initialJobFilter={tab==="workshop"?workshopJobFilter:null}
             onConsumeInitialJobFilter={()=>setWorkshopJobFilter(null)}
             headerBookInTrigger={headerBookInTrigger}
@@ -9365,6 +9368,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
             onRefreshBookings={refreshWsBookings}
             onRefresh={refreshWorkshopData}
             onRefreshJobsBoard={refreshJobsBoard}
+            onRefreshDash={refreshEstimatorDash}
             onSubmitFeedback={submitWorkshopFeedback}
             wsProfile={workshopProfile}
             onSaveWsProfile={saveWorkshopProfile}

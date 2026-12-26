@@ -7,7 +7,7 @@ import { defaultKind, hasStages, stageOf } from "../../lib/jobStages.js";
 import { tk } from "../../lib/i18n.js";
 import { SetupNotice } from "./wsSetup.jsx";
 import { WorkKind } from "./WorkKind.jsx";
-import { fmtDur, isDbError, isMissingTable } from "./wsUtil.js";
+import { carPhotos, fmtDur, isDbError, isMissingTable } from "./wsUtil.js";
 
 const TABLE = "ws_time_entries";
 const POLL_MS = 30000;
@@ -20,7 +20,6 @@ const NOTIFY = [["reception", "🛎️ Reception"], ["owner", "👑 Owner"], ["p
 // Who most likely needs to know, by pause reason. Only a starting choice: it can be changed before sending.
 const SUGGEST = { "Waiting for parts": "parts", "Waiting for customer approval": "reception" };
 const suggestFor = (note) => SUGGEST[Object.keys(SUGGEST).find((r) => (note || "").startsWith(r))] || "owner";
-const PHOTO_FIELDS = ["photo_front", "photo_front_left", "photo_front_right", "photo_side", "photo_left", "photo_right", "photo_rear", "photo_rear_left", "photo_rear_right"];
 const realNote = (e) => (e?.note && e.note !== "manual" ? e.note : "");
 
 const pad = (n) => String(n).padStart(2, "0");
@@ -177,7 +176,7 @@ export function WorkTimerPage({ wsId, jobs = [], wsVehicles = [], me, wsLocked, 
 
   const carOf = (job) => [job.vehicle_make, modelOf(job)].filter(Boolean).join(" ");
   const vehById = Object.fromEntries(wsVehicles.map((v) => [v.id, v]));
-  const photosOf = (job) => { const v = vehById[job.workshop_vehicle_id]; return v ? [...new Set(PHOTO_FIELDS.map((f) => v[f]).filter(Boolean))] : []; };
+  const photosOf = (job) => carPhotos(vehById[job.workshop_vehicle_id]);
   const byJob = {};
   entries.forEach((e) => { (byJob[e.job_id] ||= []).push(e); });
   const jobName = (id) => jobs.find((j) => j.id === id)?.vehicle_reg || "another car";

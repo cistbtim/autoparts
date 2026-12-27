@@ -2547,37 +2547,36 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
     const chkR=(r,label)=>{ if(r&&!Array.isArray(r)&&(r.code||r.message))throw new Error(`${label}: ${r.message||r.code}`); return r; };
     if(id){ chkR(await api.patch("ws_supplier_quotes","id",id,rest),"Update quote"); }
     else { chkR(await api.insert("ws_supplier_quotes",{...rest,id:makeId("WSQT"),workshop_id:wsId||null,quoted_at:new Date().toISOString()}),"Save quote"); }
-    // Apply supplier prices as cost_price + recalculate unit_price on matching job items
+    // Apply supplier prices as cost_price + recalculate unit_price on matching job items.
+    // Cost is always the price including VAT (what the workshop really pays), as when a price is picked by hand.
     if(qt.job_id && qt.line_items){
       const jobItems=workshopJobItems.filter(i=>i.job_id===qt.job_id);
       let lineItems=[]; try{ lineItems=JSON.parse(qt.line_items||"[]"); }catch{}
       const findItem=li=>{ const sku=(li.sku||"").trim(); return jobItems.find(i=>sku?(i.part_sku||"").trim()===sku:(i.description||"").toLowerCase().trim()===(li.name||"").toLowerCase().trim()); };
+      const costOf=li=>+li.price>0?Math.round((+(li.vat_incl_price||li.price)||0)*100)/100:0;
       const rule=workshopProfile?.quote_price_rule||"latest";
       if(rule==="highest"||rule==="lowest"){
         // Pick the highest/lowest supplier price per row across ALL suppliers' quotes for this job.
-        // Compare on the VAT-inclusive basis so ex-VAT and incl-VAT quotes are comparable; the
-        // winning line's own entered price is what gets applied (same as the default behaviour).
         // Rows the user picked manually (price_locked) are left alone.
         const otherQuotes=wsSupplierQuotes.filter(q=>q.job_id===qt.job_id&&q.request_id!==qt.request_id);
         const best={};
         for(const q of [...otherQuotes,{line_items:qt.line_items}]){
           let lis=[]; try{ lis=JSON.parse(q.line_items||"[]"); }catch{}
           for(const li of lis){
-            const price=+(li.price||0); if(!(price>0)) continue;
+            const price=costOf(li); if(!(price>0)) continue;
             const m=findItem(li); if(!m) continue;
-            const cmp=+(li.vat_incl_price||li.price)||0;
             const cur=best[m.id];
-            if(!cur||(rule==="highest"?cmp>cur.cmp:cmp<cur.cmp)) best[m.id]={price,cmp};
+            if(!cur||(rule==="highest"?price>cur:price<cur)) best[m.id]=price;
           }
         }
-        for(const [itemId,b] of Object.entries(best)){
+        for(const [itemId,price] of Object.entries(best)){
           const it=jobItems.find(i=>String(i.id)===itemId);
-          if(!it||it.price_locked||+it.cost_price===b.price) continue;
-          await applySupplierPriceToItem(it.id,b.price,true);
+          if(!it||it.price_locked||+it.cost_price===price) continue;
+          await applySupplierPriceToItem(it.id,price,true);
         }
       } else {
         for(const li of lineItems){
-          const price=+(li.price||0);
+          const price=costOf(li);
           if(!(price>0)) continue;
           const match=findItem(li);
           if(!match||match.price_locked) continue;

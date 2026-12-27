@@ -28,7 +28,7 @@ function buildCandidatesByItem(items,jobSupQuotes,wsSupplierRequests,sqReplies,t
       if(!(price>0)||!l.name) return;
       const sku=(l.sku||skuByName[(l.name||"").toLowerCase().trim()]||"").trim();
       const jobItem=matchItem(sku,l.name);
-      if(jobItem) add(jobItem,{key:`sq-${sq.id}-${l.name}`,label:sq.supplier_name||"Supplier",price,source:"quote"});
+      if(jobItem) add(jobItem,{key:`sq-${sq.id}-${l.name}`,label:sq.supplier_name||"Supplier",supplierId:sq.supplier_id,price,source:"quote"});
     });
   });
 
@@ -36,7 +36,7 @@ function buildCandidatesByItem(items,jobSupQuotes,wsSupplierRequests,sqReplies,t
     const req=wsSupplierRequests.find(r=>r.id===rep.request_id);
     supplierReplyLines(rep,req,jobSupQuotes,taxRate).filter(ri=>ri.condition!=="no_stock"&&+ri.price>0&&ri.description).forEach(ri=>{
       const jobItem=matchItem((ri.sku||"").trim(),ri.description);
-      if(jobItem) add(jobItem,{key:`rep-${rep.id}-${ri.description}`,label:req?.supplier_name||"Supplier",price:+ri.price,source:"reply"});
+      if(jobItem) add(jobItem,{key:`rep-${rep.id}-${ri.description}`,label:req?.supplier_name||"Supplier",supplierId:req?.supplier_id,price:+ri.price,source:"reply"});
     });
   });
 
@@ -96,10 +96,10 @@ export function WsQuoteModal({job,items,existing,settings,vehicles=[],parts=[],w
   const blockedNoLabour = !hasLabour && selItems.length>0 && !noLabourConfirmed;
   const noPriceCount = selItems.filter(i=>!(candidatesByItem[i.id]?.length>0)).length;
 
-  const applyPrice=async(itemId,price)=>{
+  const applyPrice=async(itemId,c)=>{
     if(!onApplySupplierPrice) return;
     setApplyingId(itemId);
-    try{ await onApplySupplierPrice(itemId,price); }
+    try{ await onApplySupplierPrice(itemId,c.price,false,{id:c.supplierId,name:c.label}); }
     catch(e){ alert("Failed to apply price: "+e.message); }
     finally{ setApplyingId(null); }
   };
@@ -149,7 +149,7 @@ export function WsQuoteModal({job,items,existing,settings,vehicles=[],parts=[],w
                           const active=Math.abs((+i.cost_price||0)-c.price)<0.005;
                           return (
                             <button key={c.key} type="button" disabled={applyingId===i.id}
-                              onClick={()=>applyPrice(i.id,c.price)}
+                              onClick={()=>applyPrice(i.id,c)}
                               style={{fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:6,
                                 border:`1px solid ${active?"var(--accent)":"var(--border)"}`,
                                 background:active?"rgba(255,154,92,.12)":"var(--surface2)",

@@ -1,6 +1,8 @@
 import { useState, useRef } from "react";
 import { Overlay, MHead, FL, FG, FD } from "../shared.jsx";
 import { waLink } from "../../lib/helpers.js";
+import { tk } from "../../lib/i18n.js";
+import { hasSupplierTerms } from "../../lib/supplierPrices.js";
 
 const SUPPLIER_TYPES=["New Spares","Used Parts","Dealer"];
 
@@ -59,6 +61,7 @@ export function WsSuppliersPage({wsSuppliers=[],wsSupplierRequests=[],wsSupplier
       name:s.name, phone:s.phone||null, group_link:s.group_link||null, email:s.email||null,
       notes:s.notes||null, vat_inclusive:!!s.vat_inclusive,
       supplier_type:parseTypes(s.supplier_type), car_brands:parseTypes(s.car_brands),
+      ...("discount_pct" in s?{discount_pct:+s.discount_pct||0,vat_confirmed:!!s.vat_confirmed}:{}),
     }));
     const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
     const url=URL.createObjectURL(blob);
@@ -172,7 +175,7 @@ export function WsSuppliersPage({wsSuppliers=[],wsSupplierRequests=[],wsSupplier
       }
 
       {(modal?.mode==="add"||modal?.mode==="edit")&&(
-        <WsSupplierModal item={modal.item}
+        <WsSupplierModal item={modal.item} terms={hasSupplierTerms(wsSuppliers)}
           onSave={async(d)=>{ await onSave(d); setModal(null); }}
           onClose={()=>setModal(null)}/>
       )}
@@ -180,13 +183,16 @@ export function WsSuppliersPage({wsSuppliers=[],wsSupplierRequests=[],wsSupplier
   );
 }
 
-export function WsSupplierModal({item,onSave,onClose}) {
+// terms: the discount and "VAT confirmed" columns exist (docs/ws_phase3.sql)
+export function WsSupplierModal({item,terms=false,onSave,onClose}) {
   const [name,         setName]         = useState(item?.name||"");
   const [phone,        setPhone]        = useState(item?.phone||"");
   const [groupLink,    setGroupLink]    = useState(item?.group_link||"");
   const [email,        setEmail]        = useState(item?.email||"");
   const [notes,        setNotes]        = useState(item?.notes||"");
   const [vatInclusive, setVatInclusive] = useState(item?.vat_inclusive||false);
+  const [vatKnown,     setVatKnown]     = useState(!!item?.vat_confirmed||!!item?.vat_inclusive);
+  const [discount,     setDiscount]     = useState(+item?.discount_pct||"");
   const [supTypes,     setSupTypes]     = useState(()=>parseTypes(item?.supplier_type));
   const [carBrands,    setCarBrands]    = useState(()=>parseTypes(item?.car_brands));
   const [shortName,    setShortName]    = useState(item?.short_name||"");
@@ -212,6 +218,7 @@ export function WsSupplierModal({item,onSave,onClose}) {
         email:email.trim()||null,
         notes:notes.trim()||null,
         vat_inclusive:vatInclusive,
+        ...(terms?{vat_confirmed:vatKnown,discount_pct:Math.min(99,Math.max(0,+discount||0))}:{}),
         supplier_type:supTypes.length?JSON.stringify(supTypes):null,
         car_brands:carBrands.length?JSON.stringify(carBrands):null,
         // New columns are only sent when used, so saving still works before the SQL migration is run
@@ -300,6 +307,24 @@ export function WsSupplierModal({item,onSave,onClose}) {
           </div>
         )}
       </FD>
+      {terms?(<FG>
+        <FD>
+          <FL label={tk("scVatAsk")}/>
+          <div role="radiogroup" style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+            {[["scVatIncl",true],["scVatExcl",false]].map(([k,v])=>{
+              const on=vatKnown&&vatInclusive===v;
+              return <button key={k} type="button" role="radio" aria-checked={on} className={`btn btn-sm ${on?"btn-primary":"btn-ghost"}`} style={{minHeight:40}}
+                onClick={()=>{setVatInclusive(v);setVatKnown(true);}}>{tk(k)}</button>;
+            })}
+          </div>
+          {!vatKnown&&<div style={{fontSize:12,color:"var(--yellow)",marginTop:6}}>{tk("scVatUnknown")}</div>}
+        </FD>
+        <FD>
+          <FL label={`${tk("scDiscount")} %`}/>
+          <input className="inp" type="number" min="0" max="99" step="0.5" inputMode="decimal" value={discount} onChange={e=>setDiscount(e.target.value)} placeholder="0" style={{maxWidth:120}}/>
+          <div style={{fontSize:11,color:"var(--text3)",marginTop:4}}>{tk("scDiscountHint")}</div>
+        </FD>
+      </FG>):(
       <FD>
         <div style={{display:"flex",alignItems:"center",gap:10,padding:"10px 0"}}>
           <input type="checkbox" id="vatIncl" checked={vatInclusive} onChange={e=>setVatInclusive(e.target.checked)} style={{width:16,height:16,cursor:"pointer"}}/>
@@ -307,6 +332,7 @@ export function WsSupplierModal({item,onSave,onClose}) {
           <span style={{fontSize:11,color:"var(--text3)"}}>(supplier quotes prices incl. VAT)</span>
         </div>
       </FD>
+      )}
       <div style={{display:"flex",gap:10,marginTop:18}}>
         <button className="btn btn-ghost" style={{flex:1}} onClick={onClose}>Cancel</button>
         <button className="btn btn-primary" style={{flex:2}} onClick={handleSave} disabled={saving}>{saving?"Saving...":"💾 Save"}</button>

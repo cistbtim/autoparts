@@ -1765,6 +1765,7 @@ export function WsSupplierQuoteReplyPage({token}) {
     logo_url:  wsProfile.logo_url||"",
     logo_data: wsProfile.logo_data||""} : shopSettings;
 
+  const [partPhotos,setPartPhotos]=useState(null); // {urls,startIdx}
   useEffect(()=>{
     api.get("ws_supplier_requests",`token=eq.${encodeURIComponent(token)}&select=*`)
       .then(async r=>{
@@ -1791,7 +1792,8 @@ export function WsSupplierQuoteReplyPage({token}) {
           const rawItems=(() => { try{return JSON.parse(request.items_json||"[]");}catch{return [];} })();
           setItems(rawItems.map((it,idx)=>({
             idx, description:it.label||it.description||"", qty:+it.qty||1, sku:it.sku||"",
-            price:"", condition:"in_stock", supplier_part_no:"", notes:""
+            price:"", condition:"in_stock", supplier_part_no:"", notes:"",
+            photo_urls:Array.isArray(it.photo_urls)?it.photo_urls.filter(u=>typeof u==="string"&&/^https?:/.test(u)):[]
           })));
         }
         setLoading(false);
@@ -1807,7 +1809,7 @@ export function WsSupplierQuoteReplyPage({token}) {
       const id="WSQR-"+Date.now()+"-"+Math.random().toString(36).slice(2,6);
       await api.insert("ws_sq_replies",{
         id, request_id:req.id, workshop_id:req.workshop_id,
-        items:JSON.stringify(items), submitted_at:new Date().toISOString()
+        items:JSON.stringify(items.map(({photo_urls:_photos,...it})=>it)), submitted_at:new Date().toISOString()
       });
       await api.patch("ws_supplier_requests","id",req.id,{status:"replied"});
       setDone(true);
@@ -1847,6 +1849,14 @@ export function WsSupplierQuoteReplyPage({token}) {
             <div style={{fontWeight:700,fontSize:14}}>{gi+1}. {item.description}</div>
             {item.sku&&<div style={{fontSize:11,color:"#94a3b8",fontFamily:"monospace",marginTop:2}}>{item.sku}</div>}
             {item.qty>1&&<div style={{fontSize:11,color:"#94a3b8",marginTop:1}}>Qty needed: <strong style={{color:"#e2e8f0"}}>{item.qty}</strong></div>}
+            {item.photo_urls?.length>0&&<div style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:8}}>
+              {item.photo_urls.map((u,pi)=>(
+                <button key={u+pi} type="button" onClick={()=>setPartPhotos({urls:item.photo_urls,startIdx:pi})} aria-label={`Photo ${pi+1} of ${item.description}`}
+                  style={{padding:0,border:"1px solid #334155",borderRadius:8,overflow:"hidden",background:"none",cursor:"pointer",lineHeight:0}}>
+                  <img src={toImgUrl(u)} alt="" loading="lazy" referrerPolicy="no-referrer" style={{width:72,height:72,objectFit:"cover"}}/>
+                </button>
+              ))}
+            </div>}
           </div>
           <select value={item.condition} onChange={e=>set(gi,"condition",e.target.value)}
             style={{...sel,width:130,fontSize:12,flexShrink:0,
@@ -1891,6 +1901,7 @@ export function WsSupplierQuoteReplyPage({token}) {
 
   return (
     <div style={bg}><style>{CSS}</style>
+      {partPhotos&&<ImgLightbox urls={partPhotos.urls.map(toImgUrl)} startIdx={partPhotos.startIdx} onClose={()=>setPartPhotos(null)}/>}
       <div style={{maxWidth:520,margin:"0 auto",padding:"20px 12px 40px"}}>
         {/* Header */}
         <div style={{textAlign:"center",marginBottom:20}}>

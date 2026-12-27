@@ -4,14 +4,14 @@ import { api, SUPABASE_URL, SUPABASE_KEY, uploadToStorage, deleteFromStorage } f
 import { getSettings, C, curSym } from "../lib/settings.js";
 import { sellPrice, effMarkupPct, quoteViewText, DEFAULT_QUOTE_VIEW, fmtAmt, fmtDT, fmtD, makeId, makeToken, today, toImgUrl, partPhotoUrls, waLink, REF_NEWCOMER_BONUS_DAYS, REF_REFERRER_REWARD_DAYS, normMake, openLabelWindow, openPartLabelsWindow, openShelfLabelWindow, parseComboItems, justBrakesUrl, justBrakesHasMakePage, SAFELINE_BRAKES_URL, nemigaVinUrl, isChineseVin, CHINACARMART_URL } from "../lib/helpers.js";
 import { tSt, tk } from "../lib/i18n.js";
-import { hasStages, isFullFlow } from "../lib/jobStages.js";
+import { hasStages, isFullFlow, stageOf } from "../lib/jobStages.js";
 import { openJobs } from "../lib/jobActivity.js";
 import { OwnerToday } from "./ws/OwnerToday.jsx";
 import { MechanicDashboard } from "./ws/MechanicDashboard.jsx";
 import { PayPanel } from "./ws/PayLock.jsx";
 import { useReleases } from "../lib/useReleases.js";
 import { payLockText, payState } from "../lib/payLock.js";
-import { replyExVat, supplierReplyLines } from "../lib/supplierPrices.js";
+import { compareOffers, hasSupplierTerms, netPrice, pickedBy, replyExVat, requote, supplierKey, supplierReplyLines } from "../lib/supplierPrices.js";
 import { partNoKind, normPartNo, KIND_LABEL, findPartsByNos, searchParts, createPartForNo } from "../lib/partNo.js";
 import { CSS } from "../styles.js";
 import { ErrorBoundary, LogoSVG, ShopLogo, Overlay, MHead, FL, FG, FD, DriveImg, StatusBadge, ImgPreview, ImgLightbox, CompareLightbox, AdBanner, RenewalDocsModal } from "../components/shared.jsx";
@@ -44,6 +44,9 @@ import { useMileageCheck } from "./ws/MileageCheck.jsx";
 import { WorkTimerPage } from "./ws/WorkTimer.jsx";
 import { ControllerDashboard } from "./ws/ControllerDashboard.jsx";
 import { StageBar } from "./ws/StageBar.jsx";
+import { CheckFindings, SubmitFindings } from "./ws/CheckFindings.jsx";
+import { PriceCompare } from "./ws/PriceCompare.jsx";
+import { SupplierPicker } from "./ws/SupplierPicker.jsx";
 import { JobHistory } from "./ws/JobHistory.jsx";
 import { isOldFinished, keepCutoff } from "../lib/jobHistory.js";
 import { EstimatorDashboard } from "./ws/EstimatorDashboard.jsx";
@@ -4027,7 +4030,8 @@ function PartNoPicker({pick, onDone}) {
   );
 }
 
-function SupplierQuoteModal({request, existingQuote, settings={}, priceOnly=false, jobItems=null, recordPartNo=false, onSave, onDelete=null, onClose}) {
+function SupplierQuoteModal({request, existingQuote, settings={}, priceOnly=false, jobItems=null, supplier=null, onSave, onDelete=null, onClose}) {
+  const recordPartNo = !!supplier?.record_part_no;
   const vatRate = +(settings?.tax_rate||0) / 100;
   const parts = (() => { try { return JSON.parse(request.parts_list||"[]"); } catch { return []; } })();
   // Build name→sku map from items_json (present on generated-link and new manual-send requests)
@@ -4063,7 +4067,10 @@ function SupplierQuoteModal({request, existingQuote, settings={}, priceOnly=fals
     }
     return parts.map(p => ({name: p, price: "", available: "", sku: reqSkuMap[p.toLowerCase().trim()]||""}));
   });
-  const [vatExcluded, setVatExcluded] = useState(existingQuote?.vat_excluded??(request.supplier_vat_inclusive===false));
+  const [vatExcluded, setVatExcluded] = useState(existingQuote?.vat_excluded??(supplier?.vat_confirmed?!supplier.vat_inclusive:request.supplier_vat_inclusive===false));
+  const hasDiscount = !!supplier && "discount_pct" in supplier;   // column of docs/ws_phase3.sql
+  const [discountIn, setDiscountIn] = useState(existingQuote ? +existingQuote.discount_pct||0 : +supplier?.discount_pct||0);
+  const discount = hasDiscount ? Math.min(99.99, Math.max(0, +discountIn||0)) : +existingQuote?.discount_pct||0;
   const [notes,     setNotes]     = useState(existingQuote?.notes||"");
   const [quoteRef,  setQuoteRef]  = useState(existingQuote?.quote_ref||"");
   const [saving,    setSaving]    = useState(false);
@@ -4097,14 +4104,13 @@ function SupplierQuoteModal({request, existingQuote, settings={}, priceOnly=fals
   // Raw sum of entered prices
   const rawTotal = prices.reduce((s,r) => s + (+r.price||0), 0);
   // If supplier gave ex-VAT prices, add VAT to get incl-VAT total
-  const vatIncTotal = vatExcluded && vatRate > 0 ? rawTotal * (1 + vatRate) : rawTotal;
-  const vatAmount   = vatIncTotal - rawTotal;
+  const netTotal    = rawTotal * (100 - discount) / 100;
+  const vatIncTotal = vatExcluded && vatRate > 0 ? netTotal * (1 + vatRate) : netTotal;
+  const vatAmount   = vatIncTotal - netTotal;
 
-  // Per-line VAT-inclusive price for display
-  const inclPrice = (p) => {
-    const v = +p||0;
-    return vatExcluded && vatRate > 0 ? v * (1 + vatRate) : v;
-  };
+  // What one line really costs: after the supplier's discount, with and without VAT
+  const lineNet = (p) => netPrice(p, {vatExcluded, discount, taxRate: settings?.tax_rate});
+  const inclPrice = (p) => lineNet(p).incl;
 
   const C = curSym(settings?.currency||getSettings().currency);
   const fmt = v => `${C} ${(+v||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}`;
@@ -4147,8 +4153,8 @@ function SupplierQuoteModal({request, existingQuote, settings={}, priceOnly=fals
     // Save each line with vat_incl_price so the reference panel shows the real cost
     const savedLines = prices.map(r => ({
       ...r,
-      vat_incl_price: inclPrice(r.price),
-      price_ex_vat: +(r.price||0) > 0 ? (vatExcluded||vatRate<=0 ? +r.price : +(+r.price/(1+vatRate)).toFixed(2)) : 0,
+      vat_incl_price: lineNet(r.price).incl,
+      price_ex_vat: lineNet(r.price).ex,
     }));
     try {
       let lines = savedLines;
@@ -4166,6 +4172,7 @@ function SupplierQuoteModal({request, existingQuote, settings={}, priceOnly=fals
         line_items:    JSON.stringify(lines),
         total:         vatIncTotal,
         vat_excluded:  vatExcluded,
+        ...(hasDiscount ? {discount_pct: discount} : {}),
         quote_ref:     quoteRef.trim()||null,
         notes:         notes.trim()||null,
       });
@@ -4202,6 +4209,17 @@ function SupplierQuoteModal({request, existingQuote, settings={}, priceOnly=fals
           </div>
         </div>
       </label>
+
+      {hasDiscount&&(
+        <label style={{display:"flex",alignItems:"center",gap:10,marginBottom:14,padding:"9px 14px",background:"var(--surface2)",borderRadius:10,border:`1px solid ${discount>0?"var(--accent)":"var(--border)"}`}}>
+          <div style={{flex:1}}>
+            <div style={{fontSize:13,fontWeight:700}}>{tk("scDiscount")}</div>
+            <div style={{fontSize:11,color:"var(--text3)",marginTop:1}}>{tk("scDiscountHint")}</div>
+          </div>
+          <input className="inp" type="number" min="0" max="99" step="0.5" inputMode="decimal" value={discountIn} onChange={e=>setDiscountIn(e.target.value)}
+            style={{width:80,textAlign:"right",fontWeight:700}}/><b>%</b>
+        </label>
+      )}
 
       {/* Line items — one row per part */}
       <div style={{fontSize:10,color:"var(--text3)",fontWeight:700,textTransform:"uppercase",letterSpacing:".07em",marginBottom:8}}>
@@ -4267,6 +4285,12 @@ function SupplierQuoteModal({request, existingQuote, settings={}, priceOnly=fals
           )}
           {!priceOnly&&<div/>}
         </div>
+        {discount>0&&rawTotal>0&&(
+          <div style={{display:"flex",justifyContent:"flex-end",gap:8,padding:"5px 12px 0",background:"var(--surface2)",fontSize:11}}>
+            <span style={{color:"var(--text3)"}}>{tk("scDiscount")} ({discount}%): − {fmt(rawTotal-netTotal)}</span>
+            <b>{tk("scPay")} {fmt(vatIncTotal)}</b>
+          </div>
+        )}
         {/* VAT breakdown row */}
         {vatExcluded&&vatRate>0&&rawTotal>0&&(
           <div style={{display:"flex",justifyContent:"flex-end",gap:8,padding:"5px 12px 8px",background:"var(--surface2)"}}>
@@ -4486,7 +4510,7 @@ const qtyOptionsFor = (current) => {
   return SUPPLIER_QTY_OPTIONS.includes(c) ? SUPPLIER_QTY_OPTIONS : [...SUPPLIER_QTY_OPTIONS, c].sort((a,b)=>a-b);
 };
 
-function SupplierSendModal({job, items, wsStock=[], wsSuppliers=[], wsVehicles=[], vehicles=[], settings, history=[], quotes=[], sqReplies=[], onLogSend, onDeleteSend, onSaveQuote, onSaveItem, onDeleteItem, onSaveWsStock, onSaveWsSupplier, onGenerateLink, onCreatePO, onClose}) {
+function SupplierSendModal({photosOf=()=>[], job, items, wsStock=[], wsSuppliers=[], wsVehicles=[], vehicles=[], settings, history=[], quotes=[], sqReplies=[], onLogSend, onDeleteSend, onSaveQuote, onSaveItem, onDeleteItem, onSaveWsStock, onSaveWsSupplier, onGenerateLink, onCreatePO, onClose}) {
   const shopName = settings?.shop_name || "Workshop";
 
   // Job items — parts only, pre-ticked (labour items excluded from supplier requests)
@@ -4494,7 +4518,8 @@ function SupplierSendModal({job, items, wsStock=[], wsSuppliers=[], wsVehicles=[
   const [selected,    setSelected]    = useState(jobItemIds);
   // Extra parts typed manually  { id, label, sku }
   const [extraParts,  setExtraParts]  = useState([]);
-  const [sentLink,    setSentLink]    = useState({key:"", url:""}); // link of the inquiry already sent from this window
+  const [sentLinks,   setSentLinks]   = useState({}); // inquiries already sent from this window: {linkKey: url}
+  const [queue,       setQueue]       = useState([]); // suppliers ticked for this inquiry, in sending order
   const [linkCopied,    setLinkCopied]   = useState(false);
   const [extraInput,  setExtraInput]  = useState("");
   const [extraQty,    setExtraQty]    = useState(1);
@@ -4568,6 +4593,7 @@ function SupplierSendModal({job, items, wsStock=[], wsSuppliers=[], wsVehicles=[
       });
       if(saved?.id){
         setFreshSups(prev=>[...(prev||wsSuppliers),saved]);
+        setQueue(p=>[...p,String(saved.id)]);
         setSupplierId(String(saved.id));   // auto-select the new supplier
         setManualPhone("");
         setTypeFilter("");
@@ -4716,7 +4742,7 @@ function SupplierSendModal({job, items, wsStock=[], wsSuppliers=[], wsVehicles=[
 
   // Build combined list: job items + extras
   const allItems = [
-    ...items.filter(i => i.description?.trim()).map(i => ({id: i.id, label: i.description, qty: +i.qty||1, sku: i.part_sku||"", group: (i.work_group||"").trim(), isExtra: false})),
+    ...items.filter(i => i.description?.trim()).map(i => ({id: i.id, label: i.description, qty: +i.qty||1, sku: i.part_sku||"", group: (i.work_group||"").trim(), photos: photosOf(i), isExtra: false})),
     ...extraParts.map(e => ({id: e.id, label: e.label, qty: +e.qty||1, sku: e.sku||"", isExtra: true})),
   ];
   const selectedItems = allItems.filter(i => selected.includes(i.id));
@@ -4761,8 +4787,18 @@ function SupplierSendModal({job, items, wsStock=[], wsSuppliers=[], wsVehicles=[
     ...(link ? [SEP, `🔗 Quote link (tap to price):`, link] : []),
   ].filter(l => l !== null).join("\n");
 
-  const linkKey = [supplierId, phone, ...selectedItems.map(i=>`${i.id}x${i.qty}`)].join("|");
-  const generatedLink = sentLink.key===linkKey ? sentLink.url : "";
+  // Changing the parts makes it a new inquiry, so every supplier counts as not sent again
+  const keyFor = (supId, tel) => [supId, tel, ...selectedItems.map(i=>`${i.id}x${i.qty}`)].join("|");
+  const linkKey = keyFor(supplierId, phone);
+  const generatedLink = sentLinks[linkKey]||"";
+  const sentTo = new Set(queue.filter(id=>sentLinks[keyFor(id, supplierList.find(s=>String(s.id)===id)?.phone||"")]));
+  const nextAfter = id => queue.find(x=>x!==id&&!sentTo.has(x));
+  const goNext = () => { const n = nextAfter(supplierId); if (n) setSupplierId(n); };
+  const toggleSupplier = id => {
+    const next = queue.includes(id) ? queue.filter(x=>x!==id) : [...queue, id];
+    setQueue(next); setManualPhone("");
+    if (!next.includes(supplierId)) setSupplierId(next.find(x=>!sentTo.has(x))||next[0]||"");
+  };
   const msgLines = buildMsg(generatedLink);
   const waUrl = phone ? waLink(phone, msgLines) : null;
 
@@ -4804,25 +4840,26 @@ function SupplierSendModal({job, items, wsStock=[], wsSuppliers=[], wsVehicles=[
   // The inquiry is recorded (and the job moves to "getting prices") only when the user sends or copies it,
   // never just for choosing a supplier. onGenerateLink returns the link at once and saves in the background,
   // so WhatsApp can open inside the click (opening it after a wait leaves the wa.me tab stuck).
-  const sentRef = useRef({key:"", url:""});
+  const sentRef = useRef({});
 
   // Records the inquiry once and returns the message to send
   const recordSend = (viaGroup=false) => {
     if (!(chosenSupplier||phone) || !selectedItems.length) return buildMsg();
     if (!onGenerateLink) { logSend(viaGroup); return buildMsg(); }
-    if (sentRef.current.key!==linkKey) {
-      const linkItems = selectedItems.map(i=>({description:i.label,qty:i.qty,sku:i.sku}));
+    if (!sentRef.current[linkKey]) {
+      const linkItems = selectedItems.map(i=>({description:i.label,qty:i.qty,sku:i.sku,...(i.photos?.length?{photo_urls:i.photos}:{})}));
       const info = {job_id:job.id,vehicle_reg:job.vehicle_reg||"",supplier_id:chosenSupplier?.id||null,supplier_name:chosenSupplier?.name||"",supplier_phone:chosenSupplier?.phone||manualPhone||"",supplier_vat_inclusive:chosenSupplier?.vat_inclusive||false,...vehiclePayload};
       const {url, saved} = onGenerateLink(info, linkItems);
-      sentRef.current = {key:linkKey, url};
-      setSentLink(sentRef.current);
+      sentRef.current = {...sentRef.current, [linkKey]:url};
+      setSentLinks(sentRef.current);
       saved.then(ok=>{
         if (ok) return;
-        if (sentRef.current.url===url) { sentRef.current = {key:"", url:""}; setSentLink(sentRef.current); }
-        alert("The inquiry was not saved, so the supplier's link will not work. Check the internet connection and send it again.");
+        sentRef.current = {...sentRef.current, [linkKey]:""};
+        setSentLinks(sentRef.current);
+        alert((info.supplier_name?info.supplier_name+": ":"")+"The inquiry was not saved, so the supplier's link will not work. Check the internet connection and send it again.");
       });
     }
-    return buildMsg(sentRef.current.url);
+    return buildMsg(sentRef.current[linkKey]);
   };
 
   const copyMsg = () => {
@@ -5029,7 +5066,7 @@ function SupplierSendModal({job, items, wsStock=[], wsSuppliers=[], wsVehicles=[
         </div>
       )}
       {editingNewSupplier&&(
-        <WsSupplierModal
+        <WsSupplierModal terms={hasSupplierTerms(supplierList)}
           item={editingNewSupplier}
           onSave={async(payload)=>{
             const updated=await onSaveWsSupplier(payload);
@@ -5044,32 +5081,22 @@ function SupplierSendModal({job, items, wsStock=[], wsSuppliers=[], wsVehicles=[
         const matchesMake=s=>parseBrands(s).some(b=>{const nb=b.toLowerCase().replace(/[-_]/g," ").trim();return nb===normMake||nb.includes(normMake)||normMake.includes(nb);});
         const brandPool=normMake&&supplierList.some(matchesMake)?supplierList.filter(matchesMake):supplierList;
         return (
-          <div style={{display:"flex",gap:8,marginBottom:8}}>
-            <select className="inp" style={{flex:"0 0 auto",width:150}} value={typeFilter}
-              onChange={e=>{setTypeFilter(e.target.value);setSupplierId("");}}>
+          <div>
+            <select className="inp" style={{width:"100%",marginBottom:8}} value={typeFilter} aria-label="Supplier type"
+              onChange={e=>setTypeFilter(e.target.value)}>
               <option value="">All Types</option>
               <option value="New Spares">New Spares</option>
               <option value="Used Parts">Used Parts</option>
               <option value="Dealer">Dealer</option>
             </select>
-            <select className="inp" style={{flex:1}} value={supplierId} onChange={e=>{setSupplierId(e.target.value);setManualPhone("");}}>
-              <option value="">— Select supplier —</option>
-              {(()=>{
-                const pool=brandPool.filter(s=>{
-                  if(!typeFilter) return true;
-                  const types=s.supplier_type?(Array.isArray(s.supplier_type)?s.supplier_type:(()=>{try{return JSON.parse(s.supplier_type);}catch{return [];}})()):[];
-                  return types.includes(typeFilter);
-                });
-                // Keep the selected supplier visible even if brand/type filters exclude it
-                if(supplierId&&!pool.some(s=>String(s.id)===String(supplierId))){
-                  const cs=supplierList.find(s=>String(s.id)===String(supplierId));
-                  if(cs) pool.unshift(cs);
-                }
-                return pool.map(s=>(
-                  <option key={s.id} value={s.id}>{s.name}{s.phone?` · ${s.phone}`:""}</option>
-                ));
-              })()}
-            </select>
+            <SupplierPicker all={supplierList} queue={queue} current={supplierId} sentTo={sentTo}
+              asked={new Set(history.map(r=>r.supplier_id&&String(r.supplier_id)).filter(Boolean))}
+              pool={brandPool.filter(s=>{
+                if(!typeFilter) return true;
+                const types=s.supplier_type?(Array.isArray(s.supplier_type)?s.supplier_type:(()=>{try{return JSON.parse(s.supplier_type);}catch{return [];}})()):[];
+                return types.includes(typeFilter);
+              })}
+              onToggle={toggleSupplier} onCurrent={id=>{setSupplierId(id);setManualPhone("");}}/>
           </div>
         );
       })()}
@@ -5100,27 +5127,30 @@ function SupplierSendModal({job, items, wsStock=[], wsSuppliers=[], wsVehicles=[
         <div style={{fontSize:11,color:"var(--text3)",margin:"-6px 0 12px"}}>🔗 {tk("ssLinkOnSend")}</div>
       )}
 
+      {selectedItems.some(i=>i.photos?.length)&&<div style={{fontSize:12,color:"var(--text3)",margin:"-6px 0 12px"}}>📷 {tk("ssPhotos").replace("{n}",selectedItems.reduce((n,i)=>n+(i.photos?.length||0),0))}</div>}
+      {queue.length>1&&sentTo.size===queue.length&&<div role="status" style={{fontSize:14,fontWeight:700,color:"var(--green)",marginBottom:10}}>✓ {tk("ssAllSent").replace("{n}",queue.length)}</div>}
+
       {/* Actions */}
       <div style={{display:"flex",flexDirection:"column",gap:8}}>
         {phone&&(
           <button disabled={!selectedItems.length}
             style={{width:"100%",background:"#25D366",border:"none",fontSize:15,padding:"13px 0",fontWeight:700,borderRadius:10,color:"#fff",cursor:selectedItems.length?"pointer":"not-allowed",opacity:selectedItems.length?1:.45}}
-            onClick={()=>window.open(waLink(phone,recordSend()),"_blank")}>
-            📲 Send via WhatsApp
+            onClick={()=>{ window.open(waLink(phone,recordSend()),"_blank"); goNext(); }}>
+            📲 {chosenSupplier?tk("ssNext").replace("{name}",chosenSupplier.name):"Send via WhatsApp"}
           </button>
         )}
         {/* WhatsApp Group — copy message then open group */}
         {chosenSupplier?.group_link&&(
           <button disabled={!selectedItems.length}
             style={{width:"100%",background:"#128C7E",border:"none",fontSize:14,padding:"12px 0",fontWeight:700,borderRadius:10,color:"#fff",cursor:selectedItems.length?"pointer":"not-allowed",opacity:selectedItems.length?1:.45}}
-            onClick={()=>navigator.clipboard.writeText(recordSend(true)).then(()=>window.open(chosenSupplier.group_link,"_blank")).catch(()=>alert("Could not copy the message"))}>
+            onClick={()=>navigator.clipboard.writeText(recordSend(true)).then(()=>{window.open(chosenSupplier.group_link,"_blank");goNext();}).catch(()=>alert("Could not copy the message"))}>
             👥 Copy & Open Group Chat
           </button>
         )}
         {/* Fallback — nothing selected yet */}
         {!phone&&!chosenSupplier?.group_link&&(
           <button disabled style={{width:"100%",fontSize:14,padding:"13px 0",opacity:.45,borderRadius:10,border:"1px solid var(--border)",background:"var(--surface2)",cursor:"not-allowed"}}>
-            📲 Select a supplier or enter a phone above
+            📲 {chosenSupplier?tk("ssNoPhone"):"Select a supplier or enter a phone above"}
           </button>
         )}
         <button className="btn btn-ghost" style={{width:"100%",fontSize:13,padding:"10px 0",borderRadius:10}} onClick={copyMsg}>
@@ -5288,7 +5318,7 @@ Thank you!`) : null;
         <SupplierQuoteModal
           request={quoteTarget.request}
           existingQuote={quoteTarget.existingQuote}
-          recordPartNo={!!wsSuppliers.find(s=>String(s.id)===String(quoteTarget.request.supplier_id))?.record_part_no}
+          supplier={supplierList.find(s=>String(s.id)===String(quoteTarget.request.supplier_id))||wsSuppliers.find(s=>String(s.id)===String(quoteTarget.request.supplier_id))}
           settings={settings}
           onSave={async(d)=>{ if(onSaveQuote) await onSaveQuote(d); setQuoteTarget(null); }}
           onClose={()=>setQuoteTarget(null)}/>
@@ -6194,6 +6224,35 @@ function WorkshopJobDetail({pay={},onPaySaved,onReleased,onMoveStage,wsEstimator
       })
       .catch(()=>setChecklistLoaded(true));
   },[checklistLoaded,job.id]);
+
+  const [compareOpen, setCompareOpen] = useState(false);
+  // "Do this supplier's prices include VAT?" answered in the comparison: remembered on the supplier, and this
+  // job's typed-in quotes from them (and parts already chosen from them) are worked out again.
+  const confirmSupplierVat = async (col, inclusive, data) => {
+    const wrong = wsSupplierQuotes.filter(q=>q.job_id===job.id&&String(q.supplier_id)===String(col.id)&&!!q.vat_excluded===inclusive);
+    const chosen = data.rows.filter(r=>r.chosen===col.key&&col.offers[r.item.id].typed);
+    await onSaveWsSupplier({id:col.id,vat_inclusive:inclusive,vat_confirmed:true});
+    for (const q of wrong) await onSaveWsSupplierQuote(requote(q,!inclusive,settings?.tax_rate));
+    if (wrong.length) for (const r of chosen) {
+      const o = col.offers[r.item.id];
+      const p = netPrice(o.entered,{vatExcluded:!inclusive,discount:o.discount,taxRate:settings?.tax_rate});
+      await onApplySupplierPrice(r.item.id,p.incl,false,{id:col.id,name:col.name});
+    }
+  };
+
+  // Inspection result: parts and work found are listed as job items (full workflow, after docs/ws_phase3.sql)
+  const canFind = isFullFlow(wsProfile) && hasStages(job) && (hasSupplierTerms(wsSuppliers)||items.some(i=>"found_in" in i));
+  const findings = (source, quick=false) => canFind && (
+    <CheckFindings jobId={job.id} source={source} items={items} by={wsMe?.name||""} makeSku={makePartSku} stock={wsStock}
+      locked={wsLocked||!!invoice} quick={quick} onSave={onSaveItem} onDelete={onDeleteItem}/>
+  );
+  // Photos for a part: those of the place it was found (also ones added later), else the ones saved with it
+  const itemPhotos = (item) => {
+    if(!item.found_in) return Array.isArray(item.photo_urls)?item.photo_urls:[];
+    const src = checklist[item.found_in]||otherDamage.find(d=>d.id===item.found_in)||removedParts.find(d=>d.id===item.found_in);
+    const now = src?clPhotos(src):[];
+    return now.length?now:Array.isArray(item.photo_urls)?item.photo_urls:[];
+  };
 
   const saveChecklistItem=async(key,patch)=>{
     const current=checklist[key]||{status:"pending",note:"",photo_urls:[]};
@@ -8003,6 +8062,7 @@ function WorkshopJobDetail({pay={},onPaySaved,onReleased,onMoveStage,wsEstimator
                         onChange={e=>setChecklist(p=>({...p,[item.key]:{...cl,note:e.target.value}}))}
                         onBlur={e=>{if(e.target.value!==(checklist[item.key]?.note||""))saveChecklistItem(item.key,{note:e.target.value});else if(cl.status!=="pending"||cl.note)saveChecklistItem(item.key,{note:e.target.value});}}
                         style={{fontSize:12,padding:"4px 8px"}}/>
+                      {(cl.status==="issue"||items.some(i=>i.found_in===item.key))&&findings({id:item.key,photos})}
                     </div>
                   );
                 })}
@@ -8063,6 +8123,7 @@ function WorkshopJobDetail({pay={},onPaySaved,onReleased,onMoveStage,wsEstimator
                               onChange={e=>setOtherDamage(p=>p.map(r=>r.id===od.id?{...r,note:e.target.value}:r))}
                               onBlur={e=>saveOtherDamageField(od.id,{note:e.target.value})}
                               style={{fontSize:12,padding:"4px 8px"}}/>
+                            {findings({id:od.id,photos,name:od.description})}
                           </div>
                         );
                       })}
@@ -8122,12 +8183,18 @@ function WorkshopJobDetail({pay={},onPaySaved,onReleased,onMoveStage,wsEstimator
                               onChange={e=>setRemovedParts(p=>p.map(r=>r.id===rp.id?{...r,note:e.target.value}:r))}
                               onBlur={e=>saveRemovedPartField(rp.id,{note:e.target.value})}
                               style={{fontSize:12,padding:"4px 8px"}}/>
+                            {findings({id:rp.id,photos,name:rp.part_name},true)}
                           </div>
                         );
                       })}
                     </div>
                   )}
                 </div>
+                {canFind&&!wsLocked&&onMoveStage&&["to_check","checking"].includes(stageOf(job))&&(
+                  <SubmitFindings items={items} issues={CHECKLIST_ITEMS.filter(i=>checklist[i.key]?.status==="issue")}
+                    unchecked={CHECKLIST_ITEMS.filter(i=>(checklist[i.key]?.status||"pending")==="pending").length}
+                    onSubmit={async(to)=>{ if(await onMoveStage(job.id,to,true)) setInspectPopup(false); }}/>
+                )}
               </>
             )}
           </div>
@@ -8552,7 +8619,7 @@ function WorkshopJobDetail({pay={},onPaySaved,onReleased,onMoveStage,wsEstimator
             if (sel) {
               markup = +be.markup||0;
               price = sellPrice(sel.price, markup, round10);
-              costField = {cost_price: sel.price, price_locked: true};
+              costField = {cost_price: sel.price, price_locked: true, ...pickedBy(item,{id:sel.supplierId,name:sel.name})};
             } else {
               if (isNaN(price)) price = +item.unit_price||0;
               if (price !== +item.unit_price) markup = costP > 0 ? +((price/costP - 1)*100).toFixed(1) : +(item.markup_pct||0);
@@ -8582,7 +8649,7 @@ function WorkshopJobDetail({pay={},onPaySaved,onReleased,onMoveStage,wsEstimator
               const key = (l.name||"").toLowerCase().trim();
               if (!supCostMap[key]) supCostMap[key] = [];
               const displayPrice = +(l.vat_incl_price||l.price)||0;
-              if (displayPrice > 0) supCostMap[key].push({name: sq.supplier_name||"Supplier", price: displayPrice, reqId: sq.request_id, quoteId: sq.id});
+              if (displayPrice > 0) supCostMap[key].push({name: sq.supplier_name||"Supplier", price: displayPrice, supplierId: sq.supplier_id, reqId: sq.request_id, quoteId: sq.id});
             });
           });
           // Also include prices from digital supplier replies
@@ -8594,7 +8661,7 @@ function WorkshopJobDetail({pay={},onPaySaved,onReleased,onMoveStage,wsEstimator
               const key=(ri.description||"").toLowerCase().trim();
               if(!supCostMap[key]) supCostMap[key]=[];
               const price=+ri.price||0;
-              if(price>0) supCostMap[key].push({name:supName,price});
+              if(price>0) supCostMap[key].push({name:supName,price,supplierId:req?.supplier_id});
             });
           });
           // Add spare shop reply prices to cost map
@@ -8689,7 +8756,7 @@ function WorkshopJobDetail({pay={},onPaySaved,onReleased,onMoveStage,wsEstimator
             const mu = +markupPct||0;
             const sellP = sellPrice(sc.price, mu, round10);
             // A) Apply price to job item
-            await onSaveItem({...item, cost_price:sc.price, markup_pct:mu, unit_price:sellP, total:sellP*(+item.qty||1), price_locked:true});
+            await onSaveItem({...item, ...pickedBy(item,{name:"Spare Shop"}), cost_price:sc.price, markup_pct:mu, unit_price:sellP, total:sellP*(+item.qty||1), price_locked:true});
             // B) Create Purchase Order for the spare shop
             if(onSaveWsPurchaseOrder){
               const shopName = wsProfile?.linked_branch_name||wsProfile?.spare_shop_name||"Spare Shop";
@@ -8872,7 +8939,7 @@ function WorkshopJobDetail({pay={},onPaySaved,onReleased,onMoveStage,wsEstimator
                       onClick={async()=>{
                         const markup=+pricePopup.markup||0;
                         const sellP=sellPrice(sc.price, markup, round10);
-                        await onSaveItem({...pricePopup.item,cost_price:sc.price,markup_pct:markup,unit_price:sellP,total:sellP*(+pricePopup.item.qty||1),price_locked:true});
+                        await onSaveItem({...pricePopup.item,...pickedBy(pricePopup.item,{id:sc.supplierId,name:sc.name}),cost_price:sc.price,markup_pct:markup,unit_price:sellP,total:sellP*(+pricePopup.item.qty||1),price_locked:true});
                         setPricePopup(null);
                       }}
                       style={{width:"100%",padding:"10px",borderRadius:10,border:`1px solid ${isShopSel?"rgba(22,163,74,.4)":"transparent"}`,
@@ -8930,7 +8997,7 @@ function WorkshopJobDetail({pay={},onPaySaved,onReleased,onMoveStage,wsEstimator
                       🏪 Order from Spare Shop
                     </button>
                     <button onClick={async()=>{
-                      await onSaveItem({...wsShopPartView.currentItem,price_locked:true,cost_price:wsShopPartView.price,markup_pct:markup,unit_price:sellP,total:sellP*(+wsShopPartView.currentItem.qty||1)});
+                      await onSaveItem({...wsShopPartView.currentItem,...pickedBy(wsShopPartView.currentItem,{name:"Spare Shop"}),price_locked:true,cost_price:wsShopPartView.price,markup_pct:markup,unit_price:sellP,total:sellP*(+wsShopPartView.currentItem.qty||1)});
                       setWsShopPartView(null);
                     }} style={{width:"100%",padding:"10px",borderRadius:10,border:"1px solid rgba(22,163,74,.4)",background:"rgba(22,163,74,.1)",color:"#16a34a",fontWeight:700,fontSize:13,fontFamily:"Rajdhani,sans-serif",cursor:"pointer"}}>
                       Apply Price Only (+{markup}% = {fmtAmt(sellP)})
@@ -9554,7 +9621,26 @@ function WorkshopJobDetail({pay={},onPaySaved,onReleased,onMoveStage,wsEstimator
             const PO_BG={draft:"var(--surface3)",sent:"rgba(96,165,250,.12)",partial:"rgba(251,191,36,.12)",received:"rgba(52,211,153,.12)",cancelled:"rgba(248,113,113,.12)"};
             return (
               <div style={{borderTop:"1px solid var(--border)",padding:"8px 16px",display:"flex",flexDirection:"column",gap:5}}>
-                <div style={{fontSize:10,fontWeight:700,color:"var(--text3)",textTransform:"uppercase",letterSpacing:".06em",marginBottom:2}}>{t.wsqtSupplierQuotes}</div>
+                <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",marginBottom:2}}>
+                  <span style={{fontSize:10,fontWeight:700,color:"var(--text3)",textTransform:"uppercase",letterSpacing:".06em"}}>{t.wsqtSupplierQuotes}</span>
+                  {jobReqs.length>0&&(()=>{
+                    const answered=r=>wsSupplierQuotes.some(q=>q.request_id===r.id)||sqReplies.some(rep=>rep.request_id===r.id);
+                    const asked=new Set(jobReqs.map(supplierKey)), done=new Set(jobReqs.filter(answered).map(supplierKey));
+                    return (<>
+                      <span style={{flex:1,fontSize:12,fontWeight:700}}>{tk("pcCount").replace("{asked}",asked.size).replace("{answered}",done.size)}</span>
+                      {wsRole!=="mechanic"&&<button className="btn btn-ghost btn-sm" style={{minHeight:36,borderColor:"var(--accent)",color:"var(--accent)",fontWeight:700}} onClick={()=>setCompareOpen(true)}>⚖️ {tk("pcTitle")}</button>}
+                    </>);
+                  })()}
+                </div>
+                {compareOpen&&wsRole!=="mechanic"&&(()=>{
+                  const reqs=wsSupplierRequests.filter(r=>r.job_id===job.id);
+                  const shop=items.flatMap(i=>getSupCosts(i.description).filter(c=>c.isShop).slice(0,1).map(c=>({itemId:i.id,price:c.price})));
+                  const data=compareOffers({items,requests:reqs,quotes:jobSupQts,replies:sqReplies,suppliers:wsSuppliers,shop,taxRate:settings?.tax_rate});
+                  return <PriceCompare data={data} taxRate={settings?.tax_rate} fmt={fmtAmt} locked={itemsLocked||!onApplySupplierPrice}
+                    onPick={(item,{col,offer})=>onApplySupplierPrice(item.id,offer.incl,false,{id:col.id,name:col.name})}
+                    onConfirmVat={(col,incl)=>confirmSupplierVat(col,incl,data)}
+                    onAsk={()=>{setCompareOpen(false);setSupplierModal(true);}} onClose={()=>setCompareOpen(false)}/>;
+                })()}
                 {jobReqs.map(r=>{
                   const hasQuote=wsSupplierQuotes.find(q=>q.request_id===r.id);
                   const hasReply=sqReplies.find(rep=>rep.request_id===r.id);
@@ -10307,7 +10393,7 @@ function WorkshopJobDetail({pay={},onPaySaved,onReleased,onMoveStage,wsEstimator
           existingQuote={returnQuoteTarget.existingQuote}
           priceOnly
           jobItems={items}
-          recordPartNo={!!wsSuppliers.find(s=>String(s.id)===String(returnQuoteTarget.request.supplier_id))?.record_part_no}
+          supplier={wsSuppliers.find(s=>String(s.id)===String(returnQuoteTarget.request.supplier_id))}
           onDelete={onDeleteWsSupplierRequest&&wsRole!=="mechanic"&&!wsLocked?async()=>{ await onDeleteWsSupplierRequest(returnQuoteTarget.request.id); setReturnQuoteTarget(null); }:null}
           settings={settings}
           onSave={async(d)=>{ if(onSaveWsSupplierQuote) await onSaveWsSupplierQuote(d); setReturnQuoteTarget(null); setReturnQuoteOpen(false); }}
@@ -11126,7 +11212,7 @@ function WorkshopJobDetail({pay={},onPaySaved,onReleased,onMoveStage,wsEstimator
       {/* Send to Supplier modal */}
       {supplierModal&&(
         <Overlay onClose={()=>setSupplierModal(false)}>
-          <SupplierSendModal
+          <SupplierSendModal photosOf={itemPhotos}
             job={job} items={items} wsStock={wsStock} wsSuppliers={wsSuppliers} wsVehicles={wsVehicles} vehicles={vehicles} settings={settings}
             // Mechanics may compose and send the parts request (top half of this modal,
             // which never shows a price) but not the "Send History" section below it —

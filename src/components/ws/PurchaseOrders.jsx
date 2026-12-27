@@ -86,7 +86,7 @@ export function WsCreatePoFromJobModal({job,jobItems=[],wsSupplierQuotes=[],wsSu
   groups.forEach(g=>g.items.forEach(it=>{
     const k=it.description.toLowerCase().trim();
     if(!partMap[k]) partMap[k]={key:k,description:it.description,qty:it.qty,options:[]};
-    partMap[k].options.push({...it,supplierName:g.supplierName});
+    partMap[k].options.push({...it,supplierName:g.supplierName,supplierId:g.supplierId});
   }));
   const compareParts=Object.values(partMap);
   const [view,setView]=useState("compare"); // "compare" | "supplier"
@@ -96,7 +96,11 @@ export function WsCreatePoFromJobModal({job,jobItems=[],wsSupplierQuotes=[],wsSu
     const init={};
     compareParts.forEach(p=>{
       p.options.forEach(o=>{ init[o.id]=false; });
-      const best=p.options.filter(usable).sort((a,b)=>+a.unit_price-+b.unit_price)[0];
+      // The supplier chosen for this part on the job comes first, else the cheapest
+      const name=s=>(s||"").toLowerCase().trim();
+      const ji=jobItems.find(j=>j.price_locked&&j.picked_supplier_name&&name(j.description)===p.key);
+      const ok=p.options.filter(usable).sort((a,b)=>+a.unit_price-+b.unit_price);
+      const best=(ji&&ok.find(o=>ji.picked_supplier_id?String(o.supplierId)===String(ji.picked_supplier_id):name(o.supplierName)===name(ji.picked_supplier_name)))||ok[0];
       if(best) init[best.id]=true;
     });
     return init;
@@ -239,7 +243,7 @@ export function WsCreatePoFromJobModal({job,jobItems=[],wsSupplierQuotes=[],wsSu
         </div>
         {view==="compare"?(
           <div style={{display:"flex",flexDirection:"column",gap:10,marginBottom:14}}>
-            <div style={{fontSize:11,color:"var(--text3)"}}>Pick one supplier for each part — the cheapest is ticked for you. Prices include VAT. Orders are created per supplier.</div>
+            <div style={{fontSize:11,color:"var(--text3)"}}>Pick one supplier for each part — the one you chose on the job is ticked, otherwise the cheapest. Prices include VAT. Orders are created per supplier.</div>
             {compareParts.map(p=>{
               const priced=p.options.filter(usable);
               const cheapest=priced.length?Math.min(...priced.map(o=>+o.unit_price)):0;

@@ -1,4 +1,5 @@
-﻿import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+﻿import { hasSupplierTerms, pickedBy } from "./lib/supplierPrices.js";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { api, tolerantWrite, setDemoMode, SUPABASE_URL, SUPABASE_KEY } from "./lib/api.js";
 import { getSettings, updateSettings, loadSettings, C, curSym } from "./lib/settings.js";
 import { T, registerLang, getLangs, setCurrentLang, tSt, ts, tk } from "./lib/i18n.js";
@@ -2492,6 +2493,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
     const seen=new Set();
     const rows=[];
     let skipped=0;
+    const terms=hasSupplierTerms(workshopSuppliers);
     for(const item of list){
       const name=(item?.name||"").trim();
       const key=name.toLowerCase();
@@ -2507,6 +2509,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
         vat_inclusive:!!item.vat_inclusive,
         supplier_type:item.supplier_type?(typeof item.supplier_type==="string"?item.supplier_type:JSON.stringify(item.supplier_type)):null,
         car_brands:item.car_brands?(typeof item.car_brands==="string"?item.car_brands:JSON.stringify(item.car_brands)):null,
+        ...(terms?{discount_pct:Math.min(99,Math.max(0,+item.discount_pct||0)),vat_confirmed:!!item.vat_confirmed||!!item.vat_inclusive}:{}),
       });
     }
     if(!rows.length){showToast(`Nothing new to import (${skipped} skipped, already exist)`,"err");return;}
@@ -2533,12 +2536,12 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
   // price_locked (toggled by the "lock price" checkbox on a job item, or set automatically when
   // the user picks a price) is checked by every auto-apply path below —
   // a locked item is skipped entirely so an incoming supplier quote never overwrites its sell price.
-  const applySupplierPriceToItem=async(itemId,price,auto=false)=>{
+  const applySupplierPriceToItem=async(itemId,price,auto=false,supplier=null)=>{
     const match=workshopJobItems.find(i=>i.id===itemId);
     if(!match||!(price>0)) return;
     const mu=+(match.markup_pct||workshopProfile?.default_markup_pct||0);
     const newPrice=sellPrice(price,mu,!!workshopProfile?.round_price_10); // rounds up to a multiple of 10 when the workshop setting is on
-    const patch={...(auto?{}:{price_locked:true}),cost_price:price,unit_price:newPrice,total:+(newPrice*(+match.qty||1)).toFixed(2),markup_pct:mu};
+    const patch={...(auto?{}:{price_locked:true,...pickedBy(match,supplier)}),cost_price:price,unit_price:newPrice,total:+(newPrice*(+match.qty||1)).toFixed(2),markup_pct:mu};
     await api.patch("workshop_job_items","id",itemId,patch).catch(()=>{});
     setWorkshopJobItems(prev=>prev.map(i=>i.id===itemId?{...i,...patch}:i));
   };

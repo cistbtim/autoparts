@@ -43,6 +43,8 @@ import { useMileageCheck } from "./ws/MileageCheck.jsx";
 import { WorkTimerPage } from "./ws/WorkTimer.jsx";
 import { ControllerDashboard } from "./ws/ControllerDashboard.jsx";
 import { StageBar } from "./ws/StageBar.jsx";
+import { JobHistory } from "./ws/JobHistory.jsx";
+import { isOldFinished, keepCutoff } from "../lib/jobHistory.js";
 import { EstimatorDashboard } from "./ws/EstimatorDashboard.jsx";
 import { QuoteInfoCheckModal } from "./ws/QuoteInfoCheck.jsx";
 import { checkQuoteInfo } from "../lib/quoteInfo.js";
@@ -187,7 +189,9 @@ export function WorkshopPage({onRefreshDash,onMoveStage,wsEstimator=false,jobs,j
   const [bkNewClReason,   setBkNewClReason]   = useState("");
   const [bkCancelModal,   setBkCancelModal]   = useState(null);
   const [bkCancelReason,  setBkCancelReason]  = useState("");
-  const [kanbanView,      setKanbanView]      = useState(true);
+  const [jobsView,        setJobsView]        = useState("board"); // "board" | "list" | "history"
+  const kanbanView = jobsView==="board";
+  const [history,         setHistory]         = useState({});      // History page: { year, q, kind, page }
 
   // Spare Shop "quoted, awaiting your decision" count — polled here at the page level
   // (not just inside WsSpareShopTab) so the 🔔 shows up on the nav tab itself even
@@ -274,6 +278,16 @@ export function WorkshopPage({onRefreshDash,onMoveStage,wsEstimator=false,jobs,j
   const [waitInqOpen,setWaitInqOpen]=useState(false); // popup: supplier inquiries with no reply yet
   const [dateOpen,setDateOpen]=useState(false); const [dateDraft,setDateDraft]=useState({from:"",to:""}); // "Select date" popup
   const [kanbanFrom,setKanbanFrom]=useState(""); const [kanbanTo,setKanbanTo]=useState(""); // date_in range filter for the board
+  // Job id → when it was cancelled, for the last 30 days (closing a job also closes its stage in the log)
+  const [cancelledAt,setCancelledAt]=useState(()=>new Map());
+  const cancelledCount=jobs.filter(j=>j.is_cancelled).length;
+  useEffect(()=>{
+    if(wsTab!=="jobs"||!cancelledCount) return;
+    let live=true;
+    api.fresh("ws_job_stage_log",`left_at=gte.${keepCutoff()}&select=job_id,left_at&order=left_at.asc${wsId?`&workshop_id=eq.${wsId}`:""}`)
+      .then(r=>{ if(live&&Array.isArray(r)) setCancelledAt(new Map(r.map(x=>[x.job_id,x.left_at]))); }).catch(()=>{});
+    return()=>{live=false;};
+  },[wsId,wsTab,cancelledCount]);
   const [hideFinished,setHideFinished]= useState(()=>{try{return localStorage.getItem("ws_kanban_hidefinished")==="1";}catch{return false;}});
   const [kanbanSearch,    setKanbanSearch]    = useState("");
   const [buyoutRows, setBuyoutRows] = useState([]); // this workshop's "sell car" listings, for the board's car-sale columns
@@ -384,7 +398,17 @@ export function WorkshopPage({onRefreshDash,onMoveStage,wsEstimator=false,jobs,j
   const groupNames = Object.keys(jobsByGroup).sort((a,b)=>a.localeCompare(b));
   const groupOptions = Array.isArray(wsProfile?.work_group_presets)&&wsProfile.work_group_presets.length ? wsProfile.work_group_presets : DEFAULT_WORK_GROUPS;
 
-  const filtered = jobs.filter(j=>{
+  const jobInvoice = (jobId) => invoices.find(i=>i.job_id===jobId);
+  // Job cards paid or cancelled more than 30 days ago live in History, off the daily screens. Searching still finds them there.
+  const oldFinished = useMemo(()=>{
+    const inv=new Map([...invoices].reverse().map(i=>[i.job_id,i])), cutoff=keepCutoff();
+    return new Set(jobs.filter(j=>isOldFinished(j,inv.get(j.id),cancelledAt,cutoff)).map(j=>j.id));
+  },[jobs,invoices,cancelledAt]);
+  const listJobs = search.trim()||jobIdFilterSet||filterGrp!=="__all__" ? jobs : jobs.filter(j=>!oldFinished.has(j.id));
+  // vehicle_model can be a catalogue code ("BM001D"): show and search the readable name
+  const readableModel = j => (j.vehicle_model&&j.vehicle_make&&vehicles.find(v=>(v.code===j.vehicle_model||v.model===j.vehicle_model)&&normMake(v.make)===normMake(j.vehicle_make))?.model)||j.vehicle_model;
+
+  const filtered = listJobs.filter(j=>{
     if(jobIdFilterSet&&!jobIdFilterSet.has(j.id)) return false;
     if(filterGrp!=="__all__"&&!jobsByGroup[filterGrp]?.has(j.id)) return false;
     if(filterSt!=="__all__"&&j.status!==filterSt) return false;
@@ -406,7 +430,6 @@ export function WorkshopPage({onRefreshDash,onMoveStage,wsEstimator=false,jobs,j
 
   useEffect(()=>{ setJobPage(0); },[filterSt,filterGrp,search,sortBy,filterWs,filterCity,filterCountry,jobIdFilterSet]);
 
-  const jobInvoice = (jobId) => invoices.find(i=>i.job_id===jobId);
   const jobQuote   = (jobId) => quotes.find(q=>q.job_id===jobId);
   const jobQuotes  = (jobId) => quotes.filter(q=>q.job_id===jobId);
 
@@ -908,8 +931,9 @@ Thank you!`):null;
                 toggle onto its own near-empty row by itself. Anchoring it here means
                 it wraps together with Book In Car instead of looking stranded. */}
             <div style={{display:"flex",gap:2,marginLeft:4,border:"1px solid var(--border)",borderRadius:8,overflow:"hidden"}}>
-              <button title="List view" style={{padding:"7px 11px",border:"none",cursor:"pointer",background:!kanbanView?"var(--accent)":"transparent",color:!kanbanView?"#fff":"var(--text3)",fontSize:14,lineHeight:1}} onClick={()=>setKanbanView(false)}>≡</button>
-              <button title="Board view" style={{padding:"7px 11px",border:"none",cursor:"pointer",background:kanbanView?"var(--accent)":"transparent",color:kanbanView?"#fff":"var(--text3)",fontSize:14,lineHeight:1}} onClick={()=>setKanbanView(true)}>⬜</button>
+              <button title="List view" style={{padding:"7px 11px",border:"none",cursor:"pointer",background:jobsView==="list"?"var(--accent)":"transparent",color:jobsView==="list"?"#fff":"var(--text3)",fontSize:14,lineHeight:1}} onClick={()=>setJobsView("list")}>≡</button>
+              <button title="Board view" style={{padding:"7px 11px",border:"none",cursor:"pointer",background:kanbanView?"var(--accent)":"transparent",color:kanbanView?"#fff":"var(--text3)",fontSize:14,lineHeight:1}} onClick={()=>setJobsView("board")}>⬜</button>
+              <button title={tk("jhTitle")} aria-pressed={jobsView==="history"} style={{padding:"7px 11px",border:"none",cursor:"pointer",background:jobsView==="history"?"var(--accent)":"transparent",color:jobsView==="history"?"#fff":"var(--text2)",fontSize:13,fontWeight:700,lineHeight:1,whiteSpace:"nowrap"}} onClick={()=>setJobsView("history")}>🗂 {tk("jhTitle")}</button>
             </div>
             {kanbanView&&(
               <div className="ws-search" style={{position:"relative",marginLeft:4,flex:1,minWidth:160,maxWidth:420}}>
@@ -1062,10 +1086,12 @@ Thank you!`):null;
             <button className="btn btn-ghost btn-xs" onClick={()=>setJobIdFilter(null)}>✕ Clear filter</button>
           </div>
         )}
-        {!kanbanView&&(<>
+        {jobsView==="history"&&<JobHistory jobs={wsId||filterWs==="__all__"?jobs:jobs.filter(j=>j.workshop_id===filterWs)} invoices={invoices} wsVehicles={wsVehicles} modelOf={readableModel} statusOf={kanbanSt}
+          value={history} onChange={setHistory} onOpenJob={j=>{setJobDetailTab("menu");setActiveJob(j);setView("job");}}/>}
+        {jobsView==="list"&&(<>
         <div className="tabs" style={{marginBottom:14,width:"fit-content",maxWidth:"100%",flexWrap:"wrap"}}>
           {[["__all__","All"],["Pending","🔵 Pending"],["Checkup","🔎 Checkup"],["In Progress","🟡 In Progress"],["Quoting","🟣 Quoting"],["Ordered","🔷 Ordered"],["Done","🟢 Done"],["Delivered","⚫ Delivered"]].map(([v,l])=>{
-            const cnt=v==="__all__"?jobs.length:jobs.filter(j=>j.status===v).length;
+            const cnt=v==="__all__"?listJobs.length:listJobs.filter(j=>j.status===v).length;
             return <button key={v} className={`tab ${filterSt===v?"on":""}`} onClick={()=>setFilterSt(v)}>{l} <span style={{opacity:.6,fontSize:11}}>{cnt}</span></button>;
           })}
         </div>
@@ -1186,10 +1212,7 @@ Thank you!`):null;
           // job.vehicle_model often holds an internal catalog code (e.g. "BM001D"), not the
           // human-readable text ("F48 X1") shown on the card — resolve it the same way the
           // card badge does so a search for what's actually displayed finds a match.
-          const resolvedModelOf = j => {
-            const v = j.vehicle_model&&j.vehicle_make ? vehicles.find(v=>(v.code===j.vehicle_model||v.model===j.vehicle_model)&&normMake(v.make)===normMake(j.vehicle_make)) : null;
-            return v ? v.model : j.vehicle_model;
-          };
+          const resolvedModelOf = readableModel;
           const matchesDates = j => (!kanbanFrom||(j.date_in||"")>=kanbanFrom) && (!kanbanTo||(j.date_in||"")<=kanbanTo);
           const matchesSearch = j => matchesWs(j) && matchesDates(j) && (!kq || [j.customer_name,j.vehicle_reg,j.vehicle_make,j.vehicle_model,resolvedModelOf(j),j.complaint,j.notes,j.assigned_to].some(f=>(f||"").toLowerCase().includes(kq)));
 
@@ -1270,9 +1293,14 @@ ${inv&&showMoney?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>$
           const orderedCol = jobs.filter(j=>!j.is_problem&&!j.is_cancelled&&j.status==="Ordered"&&matchesSearch(j));
           const doneCol = jobs.filter(j=>!j.is_problem&&!j.is_cancelled&&j.status==="Done"&&!jInv(j.id)&&matchesSearch(j));
           const invCol  = jobs.filter(j=>!j.is_problem&&!j.is_cancelled&&jInv(j.id)&&jInv(j.id)?.status!=="paid"&&matchesSearch(j));
-          const paidCol = jobs.filter(j=>!j.is_problem&&!j.is_cancelled&&jInv(j.id)?.status==="paid"&&matchesSearch(j));
+          // Finished more than 30 days ago → History. A search, a date range or a vehicle's job list still shows them here.
+          const showOld = !!(kq||kanbanFrom||kanbanTo||jobIdFilterSet);
+          const paidAll = jobs.filter(j=>!j.is_problem&&!j.is_cancelled&&jInv(j.id)?.status==="paid"&&matchesSearch(j));
+          const cancelAll = jobs.filter(j=>j.is_cancelled&&matchesSearch(j));
+          const recent = list => showOld ? list : list.filter(j=>!oldFinished.has(j.id));
+          const paidCol = recent(paidAll);
           const probCol = jobs.filter(j=>j.is_problem&&!j.is_cancelled&&matchesSearch(j));
-          const cancelCol = jobs.filter(j=>j.is_cancelled&&matchesSearch(j));
+          const cancelCol = recent(cancelAll);
 
           const COLS = [
             {id:"booking",  label:t.wsColBooking||"Booking",          hint:t.wsColBookingHint||"Confirm & create job",   color:"#60a5fa", items:bkCol,   type:"booking"},
@@ -1283,9 +1311,9 @@ ${inv&&showMoney?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>$
             {id:"ordered",  label:t.wsColOrdered||"Ordered",           hint:t.wsColOrderedHint||"Parts on order",         color:"#818cf8", items:orderedCol, type:"job", nextStatus:"Done", nextLabel:t.wsBtnMarkDone||"✓ Mark Done"},
             {id:"done",     label:t.wsColDone||"Done",              hint:t.wsColDoneHint||"Create invoice",          color:"#34d399", items:doneCol, type:"job"},
             {id:"invoiced", label:t.wsColInvoiced||"Invoiced",          hint:t.wsColInvoicedHint||"Collect payment",         color:"#ff7a2e", items:invCol,  type:"job"},
-            {id:"paid",     label:t.wsColPaid||"Payment Received",  hint:t.wsColPaidHint||"Job complete ✓",          color:"#10b981", items:paidCol, type:"job"},
+            {id:"paid",     label:t.wsColPaid||"Payment Received",  hint:t.wsColPaidHint||"Job complete ✓",          color:"#10b981", items:paidCol, type:"job", older:paidAll.length-paidCol.length, kind:"paid"},
             {id:"problem",  label:t.wsColProblem||"Problem Job",       hint:t.wsColProblemHint||"Needs attention",         color:"#f87171", items:probCol, type:"job"},
-            {id:"cancelled",label:t.wsColCancelled||"Cancelled",         hint:t.wsColCancelledHint||"Customer didn't proceed", color:"#ef4444", items:cancelCol, type:"job"},
+            {id:"cancelled",label:t.wsColCancelled||"Cancelled",         hint:t.wsColCancelledHint||"Customer didn't proceed", color:"#ef4444", items:cancelCol, type:"job", older:cancelAll.length-cancelCol.length, kind:"cancelled"},
             ...(wsRole==="mechanic"||wsEstimator?[]:[
               {id:"carforsale",  label:"For Sale Cars",   hint:"Offers to buy — on sale",   color:"#0ea5e9", items:carSalesList("forsale",buyoutRows,jobs).filter(c=>matchesSearch(c.job||{})||!c.job), type:"car"},
               {id:"carsold",     label:"Sold Cars",       hint:"Sale completed",            color:"#22c55e", items:carSalesList("sold",buyoutRows,jobs).filter(c=>matchesSearch(c.job||{})||!c.job), type:"car"},
@@ -1815,6 +1843,12 @@ ${inv&&showMoney?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>$
                           )}
                         </>);
                       })()}
+                      {col.older>0&&(
+                        <button className="btn btn-ghost btn-sm" style={{width:"100%",marginTop:4,whiteSpace:"normal",minHeight:40}}
+                          onClick={()=>{setHistory({year:"all",kind:col.kind});setJobsView("history");}}>
+                          🗂 {tk("jhOlder").replace("{n}",col.older)}
+                        </button>
+                      )}
                     </div>
                   </div>
                 );

@@ -74,6 +74,23 @@ create policy "workshop_job_messages open" on workshop_job_messages for all usin
 
 alter table workshop_users drop constraint if exists workshop_users_ws_role_check;
 
+alter table ws_time_entries add column if not exists note_by text;
+alter table ws_time_entries add column if not exists note_by_name text;
+alter table ws_time_entries add column if not exists note_at timestamptz;
+
+create table if not exists ws_note_reads (
+  entry_id text not null references ws_time_entries(id) on delete cascade,
+  user_key text not null,
+  workshop_id text not null,
+  read_at timestamptz not null default now(),
+  primary key (entry_id, user_key)
+);
+create index if not exists ws_note_reads_user_idx on ws_note_reads (workshop_id, user_key, read_at);
+grant select, insert, update, delete on ws_note_reads to anon, authenticated;
+alter table ws_note_reads enable row level security;
+drop policy if exists "ws_note_reads open" on ws_note_reads;
+create policy "ws_note_reads open" on ws_note_reads for all using (true) with check (true);
+
 notify pgrst, 'reload schema';`;
 
 // PostgREST answers with an error object (not an array) when a table does not exist yet.

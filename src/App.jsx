@@ -9346,7 +9346,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
             wsController={wsController}
             wsEstimator={wsEstimator}
             onMoveStage={moveJobStage}
-            wsMe={{name:user.name||user.wsUsername||user.username||"Staff",role:wsSubRole}}
+            wsMe={{name:user.name||user.wsUsername||user.username||"Staff",role:wsSubRole,key:(user.wsUsername?`sub:${user.wsUsername}`:`${role==="admin"?"admin":"main"}:${user.username||user.id}`).toLowerCase()}}
             wsId={wsId}
             role={role}
             actingAsWsId={adminActingAsWsId}

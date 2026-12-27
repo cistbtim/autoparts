@@ -444,6 +444,7 @@ export const T = {
     cdLoadFail: "Could not load the latest messages and timers. Check the connection and press Refresh.", cdDays: "{a}–{b} days",
     cdOver: "Over {n} days", cdNoMsgs: "No open messages for you.", cdNoDue: "Nothing is due today or late. Set a date on each job with Update.",
     cdNoStuck: "Every open job had an update in the last 3 days.", cdNoNoMech: "Every open job has a mechanic.", cdNoProblem: "No problem jobs.",
+    wtNew: "NEW", wtRead: "✓ Read", wtUnread: "Unread", wtNoUnread: "No unread notes.", wtReadFail: "Could not save that you read this note",
     tmKind: "Kind of work", tmKind_check: "Check / strip", tmKind_repair: "Repair",
     wfTitle: "Job workflow", wfLite: "Simple", wfFull: "Full",
     wfLiteHint: "One person runs everything: new job, supplier prices, quotation, customer, repair, done.",

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Overlay, MHead, FL, DriveImg, ImgLightbox } from "../shared.jsx";
-import { api } from "../../lib/api.js";
+import { api, tolerantWrite } from "../../lib/api.js";
 import { makeId } from "../../lib/helpers.js";
 import { sendJobMessage } from "../../lib/jobMessages.js";
 import { defaultKind, hasStages, stageOf } from "../../lib/jobStages.js";
@@ -10,6 +10,7 @@ import { WorkKind } from "./WorkKind.jsx";
 import { carPhotos, fmtDur, isDbError, isMissingTable } from "./wsUtil.js";
 
 const TABLE = "ws_time_entries";
+const READS = "ws_note_reads"; // one row per pause note and login that has read it
 const POLL_MS = 30000;
 const FORGOTTEN_MIN = 12 * 60; // a timer running longer than this was most likely never stopped
 const ACTIVE = ["Pending", "Checkup", "In Progress", "Quoting", "Ordered"];
@@ -21,6 +22,9 @@ const NOTIFY = [["reception", "🛎️ Reception"], ["owner", "👑 Owner"], ["p
 const SUGGEST = { "Waiting for parts": "parts", "Waiting for customer approval": "reception" };
 const suggestFor = (note) => SUGGEST[Object.keys(SUGGEST).find((r) => (note || "").startsWith(r))] || "owner";
 const realNote = (e) => (e?.note && e.note !== "manual" ? e.note : "");
+
+const noteAt = (e) => e.note_at || e.ended_at;
+const isMine = (e, me) => (e.note_by ? e.note_by === me.key : same(e.mechanic_name, me.name)); // older notes only have the mechanic's name
 
 const pad = (n) => String(n).padStart(2, "0");
 const clock = (min) => { const s = Math.max(0, Math.floor(min * 60)); return `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`; };
@@ -37,6 +41,26 @@ const openText = (n) => (n === 0 ? "Opened today" : `${n} day${n === 1 ? "" : "s
 const LONG_OPEN_DAYS = 30; // shown in red from here on
 const runMin = (e, now) => Math.max(0, (now - new Date(e.started_at).getTime()) / 60000);
 const same = (a, b) => (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
+
+// The note left when a timer was paused. mode: "new" = this login has not read it yet, "read" = grey, "plain" = own note or read status not available.
+function PauseNote({ e, mode, onRead, onMessage }) {
+  const grey = mode === "read";
+  return (
+    <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: 8, borderLeft: `4px solid ${grey ? "var(--border2)" : "var(--accent)"}`, background: grey ? "var(--surface2)" : "rgba(251,191,36,.22)" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: 12, color: "var(--text2)" }}>
+        <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>💬 {e.note_by_name || e.mechanic_name || "—"} · {since(noteAt(e))}</span>
+        {mode === "new" && <span className="badge" style={{ background: "var(--red)", color: "var(--surface)", fontWeight: 800, padding: "2px 9px", flexShrink: 0 }}>{tk("wtNew")}</span>}
+      </div>
+      <div style={{ fontSize: 15, fontWeight: 700, lineHeight: 1.4, margin: "4px 0 0", color: grey ? "var(--text2)" : "var(--text)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{realNote(e)}</div>
+      {(mode === "new" || onMessage) && (
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+          {mode === "new" && <button className="btn btn-ghost btn-sm" style={{ fontWeight: 700, background: "var(--surface)" }} onClick={onRead}>{tk("wtRead")}</button>}
+          {onMessage && <button className="btn btn-ghost btn-sm" style={{ fontWeight: 700, background: "var(--surface)" }} onClick={onMessage}>💬 Message</button>}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function Chips({ options, isOn, onPick }) {
   return (
@@ -154,14 +178,22 @@ export function WorkTimerPage({ wsId, jobs = [], wsVehicles = [], me, wsLocked, 
   const [search, setSearch] = useState("");
   const [modal, setModal] = useState(null); // {type:"start"|"note"|"reuse", job, entry, about, days}
 
+  const [reads, setReads] = useState(null); // Set of note ids this login has read; null while unknown or before the table exists
   const [photos, setPhotos] = useState(null); // photos of one car, shown large
 
+  const userKey = me?.key;
   const reload = useCallback(async () => {
     if (!wsId) return;
+    // Loaded before the notes are shown, so a read note never flashes up as NEW
+    if (userKey) {
+      const rd = await api.getFirst(READS, `workshop_id=eq.${encodeURIComponent(wsId)}&user_key=eq.${encodeURIComponent(userKey)}&select=entry_id&order=read_at.desc`, 1000).catch(() => null);
+      // Added to what is known already: a note just marked here may not be in this answer yet
+      if (Array.isArray(rd)) setReads((p) => new Set([...(p || []), ...rd.map((r) => r.entry_id)]));
+    }
     const res = await api.getFirst(TABLE, `workshop_id=eq.${encodeURIComponent(wsId)}&order=started_at.desc`, 1000).catch((e) => ({ message: e.message }));
     if (Array.isArray(res)) { setEntries(res); setState("ok"); }
     else setState(isMissingTable(res) ? "missing" : "failed");
-  }, [wsId]);
+  }, [wsId, userKey]);
   useEffect(() => { reload(); }, [reload]);
   useEffect(() => { const t = setInterval(() => { if (!document.hidden) reload(); }, POLL_MS); return () => clearInterval(t); }, [reload]);
   const running = entries.filter((e) => !e.ended_at);
@@ -177,6 +209,7 @@ export function WorkTimerPage({ wsId, jobs = [], wsVehicles = [], me, wsLocked, 
   const carOf = (job) => [job.vehicle_make, modelOf(job)].filter(Boolean).join(" ");
   const vehById = Object.fromEntries(wsVehicles.map((v) => [v.id, v]));
   const photosOf = (job) => carPhotos(vehById[job.workshop_vehicle_id]);
+  const isUnread = (e) => !!reads && !!e.ended_at && !!realNote(e) && !isMine(e, me) && !reads.has(e.id);
   const byJob = {};
   entries.forEach((e) => { (byJob[e.job_id] ||= []).push(e); });
   const jobName = (id) => jobs.find((j) => j.id === id)?.vehicle_reg || "another car";
@@ -188,21 +221,29 @@ export function WorkTimerPage({ wsId, jobs = [], wsVehicles = [], me, wsLocked, 
       const run = list.filter((e) => !e.ended_at);
       // Main list: being worked on, paused, marked In Progress, or just arrived. Problem jobs and older ones are kept off it.
       const current = run.length > 0 || (!job.is_problem && !job.is_cancelled && (list.length > 0 || job.status === "In Progress" || String(job.date_in || "") >= recentFrom));
-      return { job, current, list, run, kind: run.length ? "working" : list.length ? "paused" : "new", last: list.find((e) => e.ended_at), total: list.reduce((s, e) => s + (e.ended_at ? +e.minutes || 0 : runMin(e, now)), 0) };
+      return { job, current, list, run, unread: job.is_cancelled ? [] : list.filter(isUnread), kind: run.length ? "working" : list.length ? "paused" : "new", last: list.find((e) => e.ended_at), total: list.reduce((s, e) => s + (e.ended_at ? +e.minutes || 0 : runMin(e, now)), 0) };
     });
   const isOlder = (r) => !r.current && !r.job.is_problem && !r.job.is_cancelled;
   const q = search.trim().toLowerCase();
   const order = { working: 0, paused: 1, new: 2 };
   const shown = rows
     // A search looks through every open job, whatever filter is chosen
-    .filter((r) => (q ? true : filter === "older" ? isOlder(r) : r.current && (filter === "current" || r.kind === filter)))
+    .filter((r) => (q ? true : filter === "unread" ? r.unread.length > 0 : filter === "older" ? isOlder(r) : r.current && (filter === "current" || r.kind === filter)))
     .filter((r) => !q || [r.job.vehicle_reg, r.job.customer_name, r.job.vehicle_make, modelOf(r.job), r.job.assigned_to, ...r.list.map((e) => e.mechanic_name)].some((v) => String(v || "").toLowerCase().includes(q)))
-    // Working first, then paused, then not started. Most time worked first; with no time yet, jobs marked In Progress first.
-    .sort((a, b) => order[a.kind] - order[b.kind] || Math.round(b.total) - Math.round(a.total)
+    // Cards with an unread note first. Then working, then paused, then not started. Most time worked first; with no time yet, jobs marked In Progress first.
+    .sort((a, b) => (b.unread.length > 0) - (a.unread.length > 0) || order[a.kind] - order[b.kind] || Math.round(b.total) - Math.round(a.total)
       || (b.job.status === "In Progress") - (a.job.status === "In Progress") || String(b.job.date_in || "").localeCompare(String(a.job.date_in || "")));
   const count = (k) => rows.filter((r) => r.current && r.kind === k).length;
   const names = [...new Set([...jobs.map((j) => j.assigned_to), ...entries.map((e) => e.mechanic_name)].filter(Boolean))];
 
+  const markRead = async (e) => {
+    setReads((p) => new Set([...(p || []), e.id]));
+    const res = await api.upsert(READS, { entry_id: e.id, user_key: userKey, workshop_id: String(wsId), read_at: new Date().toISOString() }).catch((err) => ({ message: err.message }));
+    if (isDbError(res)) {
+      setReads((p) => new Set([...(p || [])].filter((id) => id !== e.id)));
+      alert(`${tk("wtReadFail")}: ${res.message || res.code}`);
+    }
+  };
   const start = async (job, name, kind) => {
     const res = await api.insert(TABLE, { id: makeId("TE"), workshop_id: String(wsId), job_id: job.id, mechanic_name: name, started_at: new Date().toISOString(), ...(hasStages(job) ? { kind } : {}) }).catch((e) => ({ message: e.message }));
     if (isDbError(res)) { alert("Could not start the timer: " + (res.message || res.code)); return false; }
@@ -228,7 +269,11 @@ export function WorkTimerPage({ wsId, jobs = [], wsVehicles = [], me, wsLocked, 
     if (entry) {
       const startMs = new Date(entry.started_at).getTime();
       const end = minutes ? startMs + minutes * 60000 : Date.now();
-      const res = await api.patch(TABLE, "id", entry.id, { ended_at: new Date(end).toISOString(), minutes: Math.round((end - startMs) / 6000) / 10, note: note || null }).catch((e) => ({ message: e.message }));
+      // tolerantWrite: the timer still pauses on a database that has no note_by columns yet
+      const res = await tolerantWrite((d) => api.patch(TABLE, "id", entry.id, d), {
+        ended_at: new Date(end).toISOString(), minutes: Math.round((end - startMs) / 6000) / 10, note: note || null,
+        ...(note ? { note_by: me.key, note_by_name: me.name, note_at: new Date().toISOString() } : {}),
+      }).catch((e) => ({ message: e.message }));
       if (isDbError(res)) { alert("Could not pause the timer: " + (res.message || res.code)); return false; }
     }
     try {
@@ -249,7 +294,7 @@ export function WorkTimerPage({ wsId, jobs = [], wsVehicles = [], me, wsLocked, 
   return (
     <div>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
-        {[["current", "Current", rows.filter((r) => r.current).length], ["working", "● Working", count("working")], ["paused", "⏸ Paused", count("paused")], ["new", "Not started", count("new")], ["older", "Older", rows.filter(isOlder).length]].map(([k, label, n]) => (
+        {[["current", "Current", rows.filter((r) => r.current).length], ["working", "● Working", count("working")], ["paused", "⏸ Paused", count("paused")], ["new", "Not started", count("new")], ["older", "Older", rows.filter(isOlder).length], ...(reads ? [["unread", tk("wtUnread"), rows.filter((r) => r.unread.length).length]] : [])].map(([k, label, n]) => (
           <button key={k} className="btn btn-ghost btn-sm" aria-pressed={filter === k} onClick={() => setFilter(k)}
             style={{ fontWeight: 700, borderColor: filter === k ? "var(--accent)" : undefined, color: filter === k ? "var(--accent)" : undefined }}>{label} {n}</button>
         ))}
@@ -258,10 +303,10 @@ export function WorkTimerPage({ wsId, jobs = [], wsVehicles = [], me, wsLocked, 
       <input className="inp" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="🔍 Registration, customer or mechanic" style={{ marginBottom: 14, maxWidth: 420 }} />
       {state === "failed" && <p style={{ color: "var(--red)", fontSize: 13, marginBottom: 10 }}>Could not load the timers. Check the connection and press ↻.</p>}
       {state === "loading" && <p style={{ color: "var(--text3)", fontSize: 13 }}>Loading…</p>}
-      {state === "ok" && shown.length === 0 && <div className="card" style={{ padding: 24, textAlign: "center", color: "var(--text3)" }}>No jobs here.</div>}
+      {state === "ok" && shown.length === 0 && <div className="card" style={{ padding: 24, textAlign: "center", color: "var(--text3)" }}>{filter === "unread" && !q ? tk("wtNoUnread") : "No jobs here."}</div>}
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(min(100%,320px),1fr))", gap: 12 }}>
-        {state !== "loading" && shown.map(({ job, list, run, kind, last, total }) => {
+        {state !== "loading" && shown.map(({ job, list, run, unread, kind, last, total }) => {
           const pics = photosOf(job);
           const st = statusOf(job);
           const days = daysOpen(job.date_in, now);
@@ -300,13 +345,16 @@ export function WorkTimerPage({ wsId, jobs = [], wsVehicles = [], me, wsLocked, 
                   </div>
                 );
               })}
+              {/* The note of the last pause, plus every unread note, also when work has started again */}
+              {list.filter((e) => unread.includes(e) || (kind === "paused" && e === last && realNote(e))).map((e) => (
+                <PauseNote key={e.id} e={e} mode={isUnread(e) ? "new" : reads?.has(e.id) ? "read" : "plain"} onRead={() => markRead(e)}
+                  onMessage={wsLocked ? null : () => setModal({ type: "note", job, about: realNote(e) })} />
+              ))}
               {kind === "paused" && last && (
                 <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10, padding: "8px 10px", borderRadius: 8, background: "var(--surface2)" }}>
                   <div style={{ flex: 1, minWidth: 0, fontSize: 12, color: "var(--text2)" }}>
-                    {realNote(last) && <div style={{ fontSize: 13, fontWeight: 700, color: "var(--text)", overflowWrap: "anywhere" }}>{realNote(last)}</div>}
                     {last.mechanic_name || "—"}, stopped {since(last.ended_at)}
                   </div>
-                  {!wsLocked && realNote(last) && <button className="btn btn-ghost btn-sm" style={{ fontWeight: 700 }} onClick={() => setModal({ type: "note", job, about: realNote(last) })}>💬 Message</button>}
                 </div>
               )}
               {list.length > 0 && !run.some((e) => runMin(e, now) > FORGOTTEN_MIN) && <div style={{ fontSize: 12, color: "var(--text3)", marginTop: 6 }}>Total worked: <b>{fmtDur(total)}</b>{["check", "repair"].map((k) => [k, list.filter((e) => e.kind === k).reduce((s, e) => s + (e.ended_at ? +e.minutes || 0 : runMin(e, now)), 0)]).filter(([, m]) => m > 0).map(([k, m]) => ` · ${tk(`tmKind_${k}`)} ${fmtDur(m)}`).join("")}</div>}

@@ -3,6 +3,7 @@ import { api, tolerantWrite, setDemoMode, SUPABASE_URL, SUPABASE_KEY } from "./l
 import { getSettings, updateSettings, loadSettings, C, curSym } from "./lib/settings.js";
 import { T, registerLang, getLangs, setCurrentLang, tSt, ts, tk } from "./lib/i18n.js";
 import { canAutoMove, hasStages, stageDef, stageOf } from "./lib/jobStages.js";
+import { openJobs } from "./lib/jobActivity.js";
 import { sellPrice, nameWithTags, toImgUrl, toSaveUrl, toLogoUrl, extractDriveId, stripCacheBuster, toFullUrl, partPhotoUrls, today, fmtAmt, fmtDT, fmtD, makeId, makeToken, detectGeoLocation, waLink, mailLink, stripFlag, openPartLabelsWindow, normMake, REF_REFERRER_REWARD_DAYS } from "./lib/helpers.js";
 import { partNoKind, ensureLinks } from "./lib/partNo.js";
 import { ROLES, BRANCH_ROLES, OC, CATS_EN, CATS_ZH, CAR_MAKES, DEFAULT_CATS, getCategories, TRIAL_DAYS, getSubInfo, canAccess, CITY_PROVINCE } from "./lib/constants.js";
@@ -6336,7 +6337,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
             const exp=role==="workshop"?(subStatus?.expiresAt??sub?.expiresAt??null):null;
             const st=role==="workshop"?(subStatus?.status??sub?.status??null):null;
             const unpaidCnt=workshopInvoices.filter(i=>i.status!=="paid").length;
-            const inProgCnt=workshopJobs.filter(j=>j.status==="In Progress").length;
+            const inProgCnt=openJobs(workshopJobs,workshopInvoices).length;
             // Was a hardcoded "Workshop" on every single sub-tab (Jobs, Customers,
             // Bookings, Invoices...) — reuse the same labels already shown for these
             // in the sidebar so the header actually reflects which page you're on.

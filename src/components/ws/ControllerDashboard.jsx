@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { FL, ImgLightbox, MHead, Overlay } from "../shared.jsx";
 import { api } from "../../lib/api.js";
 import { tk } from "../../lib/i18n.js";
+import { lastUpdates, openJobs } from "../../lib/jobActivity.js";
 import { JOB_MSG_TABLE, isForMe, sendJobMessage } from "../../lib/jobMessages.js";
 import { STAGES, stageLabelKey, stageOf } from "../../lib/jobStages.js";
 import { CarThumb } from "./CarThumb.jsx";
@@ -70,7 +71,7 @@ function UpdateModal({ job, names, today, onSave, onClose }) {
 }
 
 // The job controller's start page: which jobs need following up. No prices here: this login never sees money.
-export function ControllerDashboard({ view, setView, jobs, wsVehicles, loading, invoices, full, wsId, me, today, wsLocked, onOpenJob, onRefresh }) {
+export function ControllerDashboard({ view, setView, jobs, wsVehicles, loading, invoices, quotes, requests, supplierQuotes, replies, full, wsId, me, today, wsLocked, onOpenJob, onRefresh }) {
   const [stage, setStage] = useState("");
   const [age, setAge] = useState("");
   const [busy, setBusy] = useState(false);
@@ -100,22 +101,18 @@ export function ControllerDashboard({ view, setView, jobs, wsVehicles, loading, 
   }, [reload, onRefresh]);
 
   const d = useMemo(() => {
-    const billed = new Set(invoices.map((i) => i.job_id)), backfilled = new Set(x.backfilled);
-    const note = new Map(), touched = new Map(), working = new Map();
-    const touch = (id, ts) => { const t = new Date(ts || 0).getTime(); if (t > (touched.get(id) || 0)) touched.set(id, t); };
-    x.messages.forEach((m) => { if (!note.has(m.job_id)) note.set(m.job_id, m); touch(m.job_id, m.created_at); });
+    const note = new Map(), working = new Map();
+    const touched = lastUpdates({ jobs, ...x, quotes, requests, supplierQuotes, replies });
+    x.messages.forEach((m) => { if (!note.has(m.job_id)) note.set(m.job_id, m); });
     x.entries.forEach((e) => {
-      touch(e.job_id, e.ended_at || e.started_at);
       if (!e.ended_at) working.set(e.job_id, [...(working.get(e.job_id) || []), e.mechanic_name || "—"]);
     });
     const info = (job) => {
-      // The stage date of older cards is only the day stages were switched on, so it does not count as an update
-      if (job.stage_since && !backfilled.has(job.id)) touch(job.id, job.stage_since);
-      const last = touched.has(job.id) ? localDay(touched.get(job.id)) : ymd(job.date_in || job.created_at);
+      const last = localDay(touched.get(job.id));
       return { job, idle: dayDiff(last, today) ?? 0, here: dayDiff(job.date_in, today), late: job.due_date ? dayDiff(job.due_date, today) : null, note: note.get(job.id), working: working.get(job.id) || [] };
     };
     const newest = (a, b) => ymd(b.job.date_in).localeCompare(ymd(a.job.date_in));
-    const open = jobs.filter((j) => !j.is_cancelled && stageOf(j) !== "done" && !billed.has(j.id)).map(info).sort(newest);
+    const open = openJobs(jobs, invoices).map(info).sort(newest);
     return {
       open,
       due: open.filter((r) => r.late !== null && r.late >= 0).sort((a, b) => b.late - a.late),
@@ -123,7 +120,7 @@ export function ControllerDashboard({ view, setView, jobs, wsVehicles, loading, 
       nomech: open.filter((r) => !mechOf(r.job) && !r.working.length),
       problem: jobs.filter((j) => j.is_problem && !j.is_cancelled).map(info).sort(newest),
     };
-  }, [jobs, invoices, x, today]);
+  }, [jobs, invoices, quotes, requests, supplierQuotes, replies, x, today]);
 
   const mine = x.messages.filter((m) => !m.done_at && m.to_role !== "memo" && isForMe(m, me));
   const late = d.due.filter((r) => r.late > 0).length;

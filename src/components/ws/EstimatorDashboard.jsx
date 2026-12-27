@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ImgLightbox } from "../shared.jsx";
 import { tk } from "../../lib/i18n.js";
+import { openJobs } from "../../lib/jobActivity.js";
 import { CarThumb } from "./CarThumb.jsx";
 import { carPhotos } from "./wsUtil.js";
 import { STAGES, fmtStay, stageDef, stageLabelKey, stageOf } from "../../lib/jobStages.js";
@@ -25,10 +26,8 @@ export function EstimatorDashboard({ view, setView, jobs, wsVehicles, loading, i
 
   const d = useMemo(() => {
     const byId = new Map(jobs.map((j) => [j.id, j]));
-    const billed = new Set(invoices.map((i) => i.job_id));
     const since = (j) => new Date(j.stage_since || j.date_in || j.created_at || 0).getTime();
-    const open = jobs
-      .filter((j) => !j.is_cancelled && stageOf(j) !== "done" && !billed.has(j.id))
+    const open = openJobs(jobs, invoices)
       .sort((a, b) => since(a) - since(b) || new Date(a.date_in || 0) - new Date(b.date_in || 0));
 
     const owing = new Map();

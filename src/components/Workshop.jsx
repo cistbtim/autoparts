@@ -5,6 +5,8 @@ import { getSettings, C, curSym } from "../lib/settings.js";
 import { sellPrice, effMarkupPct, quoteViewText, DEFAULT_QUOTE_VIEW, fmtAmt, fmtDT, fmtD, makeId, makeToken, today, toImgUrl, partPhotoUrls, waLink, REF_NEWCOMER_BONUS_DAYS, REF_REFERRER_REWARD_DAYS, normMake, openLabelWindow, openPartLabelsWindow, openShelfLabelWindow, parseComboItems, justBrakesUrl, justBrakesHasMakePage, SAFELINE_BRAKES_URL, nemigaVinUrl, isChineseVin, CHINACARMART_URL } from "../lib/helpers.js";
 import { tSt, tk } from "../lib/i18n.js";
 import { hasStages, isFullFlow } from "../lib/jobStages.js";
+import { openJobs } from "../lib/jobActivity.js";
+import { OwnerToday } from "./ws/OwnerToday.jsx";
 import { partNoKind, normPartNo, KIND_LABEL, findPartsByNos, searchParts, createPartForNo } from "../lib/partNo.js";
 import { CSS } from "../styles.js";
 import { ErrorBoundary, LogoSVG, ShopLogo, Overlay, MHead, FL, FG, FD, DriveImg, StatusBadge, ImgPreview, ImgLightbox, CompareLightbox, AdBanner, RenewalDocsModal } from "../components/shared.jsx";
@@ -135,6 +137,7 @@ export function WorkshopPage({onRefreshDash,onMoveStage,wsEstimator=false,jobs,j
   const jobIdFilterSet = useMemo(()=> jobIdFilter ? new Set(jobIdFilter.jobIds) : null, [jobIdFilter]);
   const [bookIn,         setBookIn]         = useState(false);
   const [outstandingOpen, setOutstandingOpen] = useState(false); // Report → Outstanding card drill-down
+  const [stuckOpen, setStuckOpen] = useState(false); // Report → stuck cars list; stays open to come back to after a job
   const [cardDrill, setCardDrill] = useState(null); // Report → "total"|"month"|"active"|"quotes" card drill-down
   // Fires from the "Book In Car" button relocated into the header strip (App.jsx velg-mainstrip)
   // on desktop widths — a counter (not a bool) so a repeat click while already open still registers.
@@ -537,7 +540,7 @@ export function WorkshopPage({onRefreshDash,onMoveStage,wsEstimator=false,jobs,j
         onDeleteWsService={onDeleteWsService}
         onSaveWsSupplier={onSaveWsSupplier}
         onApplySupplierPrice={onApplySupplierPrice}
-        onBack={()=>{ setView("list"); setActiveJob(null); setWsTab(p=>p==="wstimer"||p==="wsdash"?p:"jobs"); }}
+        onBack={()=>{ setView("list"); setActiveJob(null); setWsTab(p=>p==="wstimer"||p==="wsdash"||p==="report"?p:"jobs"); }}
         onSaveJob={async(d,onProgress)=>{ const savedId=await onSaveJob(d,onProgress); setActiveJob({...activeJob,...d}); return savedId; }}
         onDeleteJob={async()=>{ await onDeleteJob(activeJob.id); setView("list"); setActiveJob(null); }}
         onMoveJob={async(targetWsId)=>{ await onMoveJob(activeJob.id,targetWsId); setView("list"); setActiveJob(null); }}
@@ -672,7 +675,7 @@ export function WorkshopPage({onRefreshDash,onMoveStage,wsEstimator=false,jobs,j
           title="📝 Pending Quotes";
           rows=quotes.filter(q=>["draft","sent"].includes(q.status)).sort((a,b)=>new Date(b.quote_date||0)-new Date(a.quote_date||0));
         }else{
-          const base=cardDrill==="month"?jobs.filter(j=>(j.date_in||"").startsWith(thisMonth)):cardDrill==="active"?jobs.filter(j=>j.status==="In Progress"):jobs;
+          const base=cardDrill==="month"?jobs.filter(j=>(j.date_in||"").startsWith(thisMonth)):cardDrill==="active"?openJobs(jobs,invoices):jobs;
           title=cardDrill==="month"?"📅 This Month Jobs":cardDrill==="active"?"⚙️ Active Jobs":"🔧 All Jobs";
           rows=[...base].sort((a,b)=>new Date(b.date_in||0)-new Date(a.date_in||0));
         }
@@ -834,7 +837,7 @@ Thank you!`):null;
         <div className="ws-head-side" style={{display:"flex",flexDirection:"column",alignItems:"flex-end",gap:8}}>
           {wsRole!=="mechanic"&&!wsEstimator&&(
             wsTab==="report"&&onGoToJobs
-              ? <button className="btn btn-primary" onClick={onGoToJobs} style={{fontWeight:700,fontSize:13}}>🔧 Workshop Jobs</button>
+              ? null /* the same button stands below the two cards at the top of the report */
               : <button className="btn btn-ghost" onClick={()=>onGoToReport?onGoToReport():setWsTab("report")}
                   style={{fontWeight:700,fontSize:13,border:"1px solid rgba(255,122,46,.45)",color:wsTab==="report"?"#fff":"var(--accent)",background:wsTab==="report"?"var(--accent)":undefined}}>📊 WS Report</button>
           )}
@@ -872,7 +875,7 @@ Thank you!`):null;
         </div>
       </div>
 
-      {(wsTab==="jobs"||wsTab==="wstimer"||wsTab==="report")&&<JobControlStrip wsId={wsId} jobs={jobs} me={wsMe} today={todayYmd()}
+      {(wsTab==="jobs"||wsTab==="wstimer")&&<JobControlStrip wsId={wsId} jobs={jobs} me={wsMe} today={todayYmd()}
         onOpenJob={j=>{ setJobDetailTab("menu"); setActiveJob(j); setView("job"); }}/>}
       {wsTab==="jobs"&&(
           <div className="ws-toolbar" style={{display:"flex",gap:8,alignItems:"center",marginBottom:14,flexWrap:"wrap"}}>
@@ -2702,7 +2705,7 @@ ${inv&&showMoney?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>$
           onOpenJob={(j,showInquiries)=>{ if(showInquiries) setOpenInqOnJob(true); setJobDetailTab("menu"); setActiveJob(j); setView("job"); }}/>
       )}
       {wsTab==="wsdash"&&wsController&&(
-        <ControllerDashboard view={dashView} setView={setDashView} jobs={jobs} wsVehicles={wsVehicles} loading={jobsLoading} invoices={invoices}
+        <ControllerDashboard view={dashView} setView={setDashView} jobs={jobs} wsVehicles={wsVehicles} loading={jobsLoading} invoices={invoices} quotes={quotes} requests={wsSupplierRequests} supplierQuotes={wsSupplierQuotes} replies={wsSqReplies}
           full={isFullFlow(wsProfile)} wsId={wsId} me={wsMe} today={todayYmd()} wsLocked={wsLocked} onRefresh={onRefreshJobsBoard}
           onOpenJob={j=>{ setJobDetailTab("menu"); setActiveJob(j); setView("job"); }}/>
       )}
@@ -2845,7 +2848,9 @@ ${inv&&showMoney?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>$
         const invThisMonth=invoices.filter(i=>(i.invoice_date||"").startsWith(thisMonth));
         const revThisMonth=invThisMonth.reduce((s,i)=>s+(+i.total||0),0);
         // Status breakdown
-        const byStatus=["Pending","Checkup","In Progress","Quoting","Ordered","Done","Delivered"].map(s=>([s,jobs.filter(j=>j.status===s).length]));
+        const byStatus=["Pending","Checkup","In Progress","Quoting","Ordered","Done","Delivered"].map(s=>([s,jobs.filter(j=>j.status===s&&!j.is_cancelled).length]));
+        const cancelledCnt=jobs.filter(j=>j.is_cancelled).length;
+        if(cancelledCnt) byStatus.push(["Cancelled",cancelledCnt]);
         // Licence renewals submitted by this workshop, by status
         const RENEWAL_STATUS_COLOR={pending:"var(--yellow)",submitted:"var(--blue)",completed:"var(--green)",cancelled:"var(--red)"};
         const renewalsByStatus=["pending","submitted","completed","cancelled"].map(s=>([s,wsLicenceRenewals.filter(r=>(r.status||"pending")===s).length]));
@@ -2871,7 +2876,13 @@ ${inv&&showMoney?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>$
         const paperBaseline=+wsProfile?.paper_baseline_hours||0;
         const cycleDelta=(paperBaseline>0&&cycleMedian!==null)?paperBaseline-cycleMedian:null;
 
+        const openFromReport=j=>{ setJobDetailTab("menu"); setActiveJob(j); setView("job"); };
         return (<>
+          {wsId&&<OwnerToday wsId={wsId} isOwner={wsMe?.role==="main"} jobs={jobs} invoices={invoices} quotes={quotes} requests={wsSupplierRequests} supplierQuotes={wsSupplierQuotes} replies={wsSqReplies}
+            wsVehicles={wsVehicles} profile={wsProfile} full={isFullFlow(wsProfile)} loading={jobsLoading} today={todayYmd()} fmt={fmt} wsLocked={wsLocked}
+            listOpen={stuckOpen} setListOpen={setStuckOpen} onSaveDays={n=>onSaveWsProfile({stuck_days:n})}
+            onOpenJob={openFromReport} onShowOwing={()=>setOutstandingOpen(true)} onRefresh={onRefreshDash}/>}
+          <JobControlStrip wsId={wsId} jobs={jobs} me={wsMe} today={todayYmd()} onOpenJob={openFromReport}/>
           <div style={{display:"flex",gap:8,marginBottom:12,flexWrap:"wrap"}}>
             {onGoBackFromReport&&<button className="btn btn-ghost" style={{fontWeight:700}} onClick={onGoBackFromReport}>← Back</button>}
             {onGoToJobs&&<button className="btn btn-primary" style={{fontWeight:700}} onClick={onGoToJobs}>🔧 Workshop Jobs</button>}
@@ -2907,7 +2918,7 @@ ${inv&&showMoney?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>$
             {[
               ["Total Jobs",jobs.length,"var(--blue)","🔧"],
               ["This Month Jobs",jobsThisMonth.length,"var(--blue)","📅"],
-              ["Active Jobs",jobs.filter(j=>j.status==="In Progress").length,"var(--yellow)","⚙️"],
+              ["Active Jobs",openJobs(jobs,invoices).length,"var(--yellow)","⚙️"],
               ["Pending Quotes",quotes.filter(q=>["draft","sent"].includes(q.status)).length,"var(--blue)","📝"],
               ["Total Invoiced",fmt(totalInvoiced),"var(--accent)","🧾"],
               ["This Month Rev",fmt(revThisMonth),"var(--accent)","📈"],
@@ -2925,15 +2936,15 @@ ${inv&&showMoney?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>$
               );
             })}
           </div>
-          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:14,flexWrap:"wrap"}}>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,260px),1fr))",gap:14}}>
             {/* Job status breakdown */}
             <div className="card" style={{padding:14}}>
               <div style={{fontWeight:700,marginBottom:12,fontSize:13}}>📊 Jobs by Status</div>
               {byStatus.map(([s,cnt])=>(
                 <div key={s} style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
-                  <span className="badge" style={{background:ST_BG[s],color:ST_COLOR[s],fontSize:12}}>{s}</span>
+                  <span className="badge" style={{background:ST_BG[s]||"var(--surface2)",color:ST_COLOR[s]||"var(--text3)",fontSize:12}}>{s}</span>
                   <div style={{flex:1,margin:"0 10px",height:6,background:"var(--surface2)",borderRadius:3,overflow:"hidden"}}>
-                    <div style={{width:`${jobs.length?cnt/jobs.length*100:0}%`,height:"100%",background:ST_COLOR[s],borderRadius:3}}/>
+                    <div style={{width:`${jobs.length?cnt/jobs.length*100:0}%`,height:"100%",background:ST_COLOR[s]||"var(--text3)",borderRadius:3}}/>
                   </div>
                   <span style={{fontWeight:700,minWidth:24,textAlign:"right"}}>{cnt}</span>
                 </div>

@@ -2530,16 +2530,15 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
   };
   // Apply a chosen supplier price to a job item: cost_price + markup -> unit_price/total.
   // Shared by the auto-apply-on-save-quote path and the interactive picker in the customer quote screen.
-  // price_locked (toggled by the "lock price" checkbox on a job item, or set automatically for a
-  // manual chip pick under the highest/lowest rule) is checked by every auto-apply path below —
+  // price_locked (toggled by the "lock price" checkbox on a job item, or set automatically when
+  // the user picks a price) is checked by every auto-apply path below —
   // a locked item is skipped entirely so an incoming supplier quote never overwrites its sell price.
   const applySupplierPriceToItem=async(itemId,price,auto=false)=>{
     const match=workshopJobItems.find(i=>i.id===itemId);
     if(!match||!(price>0)) return;
     const mu=+(match.markup_pct||workshopProfile?.default_markup_pct||0);
     const newPrice=sellPrice(price,mu,!!workshopProfile?.round_price_10); // rounds up to a multiple of 10 when the workshop setting is on
-    const patch={cost_price:price,unit_price:newPrice,total:+(newPrice*(+match.qty||1)).toFixed(2),markup_pct:mu};
-    if(!auto&&["highest","lowest"].includes(workshopProfile?.quote_price_rule)) patch.price_locked=true;
+    const patch={...(auto?{}:{price_locked:true}),cost_price:price,unit_price:newPrice,total:+(newPrice*(+match.qty||1)).toFixed(2),markup_pct:mu};
     await api.patch("workshop_job_items","id",itemId,patch).catch(()=>{});
     setWorkshopJobItems(prev=>prev.map(i=>i.id===itemId?{...i,...patch}:i));
   };
@@ -2661,14 +2660,15 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
     setWsSupplierQuotes(p=>p.filter(q=>q.request_id!==id));
   };
 
-  const generateWsSupplierQuoteLink=async(info,items)=>{
+  // Returns {url, saved} at once (saved = promise of true/false) so the caller can open WhatsApp inside the click
+  const generateWsSupplierQuoteLink=(info,items)=>{
     // Reuse an identical still-pending request (same job + supplier + items) instead of piling up duplicates
     const itemsStr=JSON.stringify(items);
     const same=wsSupplierRequests.find(r=>r.token&&r.job_id===(info.job_id||null)
       &&((info.supplier_id&&String(r.supplier_id)===String(info.supplier_id))||(!info.supplier_id&&(r.supplier_phone||"")===(info.supplier_phone||"")))
       &&r.items_json===itemsStr
       &&!wsSupplierQuotes.some(q=>q.request_id===r.id));
-    if(same) return `${window.location.origin}${window.location.pathname}?ws_supreq=${same.token}`;
+    if(same) return {url:`${window.location.origin}${window.location.pathname}?ws_supreq=${same.token}`,saved:Promise.resolve(true)};
     const token=makeToken();
     const reqId=makeId("WSRQ");
     const now=new Date().toISOString();
@@ -2683,9 +2683,12 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
       photo_side:info.photo_side||"",
       parts_list:JSON.stringify(items.map(i=>i.label||i.description||"")),message:"",token,
       items_json:JSON.stringify(items),sent_at:now};
-    await api.insert("ws_supplier_requests",rec).catch(e=>console.warn("Link gen failed:",e));
-    setWsSupplierRequests(p=>[rec,...p]);
-    return `${window.location.origin}${window.location.pathname}?ws_supreq=${token}`;
+    const saved=api.insert("ws_supplier_requests",rec).then(r=>{
+      if(!Array.isArray(r)&&r&&(r.code||r.message)) throw new Error(r.message||r.code);
+      setWsSupplierRequests(p=>[rec,...p]);
+      return true;
+    }).catch(e=>{ console.warn("Link gen failed:",e); return false; });
+    return {url:`${window.location.origin}${window.location.pathname}?ws_supreq=${token}`,saved};
   };
 
   const saveWsPurchaseOrder=async(po,items=[])=>{

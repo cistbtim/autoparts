@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { getSettings, curSym } from "../../lib/settings.js";
 import { waLink } from "../../lib/helpers.js";
+import { supplierReplyLines } from "../../lib/supplierPrices.js";
 import { Overlay, MHead, FL, FG } from "../shared.jsx";
 import { poEtaInfo, toLocalInput, ETA_COLOR, ETA_BG } from "../../lib/poEta.js";
 
@@ -41,7 +42,7 @@ export function WsCreatePoFromJobModal({job,jobItems=[],wsSupplierQuotes=[],wsSu
 
   sqReplies.forEach(rep=>{
     const req=wsSupplierRequests.find(r=>r.id===rep.request_id);
-    const replyItems=(() => { try{return JSON.parse(rep.items||"[]");}catch{return[];} })()
+    const replyItems=supplierReplyLines(rep,req,wsSupplierQuotes,settings?.tax_rate)
       .filter(ri=>ri.condition!=="no_stock"&&ri.description);
     if(!replyItems.length) return;
     const sName=req?.supplier_name||"Supplier";
@@ -628,7 +629,7 @@ export function WsPurchaseOrderModal({po,wsSuppliers=[],settings,wsSupplierQuote
   });
   wsSqReplies.forEach(rep=>{
     const req=wsSupplierRequests.find(r=>r.id===rep.request_id);
-    const replyItems=(() => { try{return JSON.parse(rep.items||"[]");}catch{return [];} })().filter(ri=>ri.condition!=="no_stock"&&ri.description);
+    const replyItems=supplierReplyLines(rep,req,wsSupplierQuotes,settings?.tax_rate).filter(ri=>ri.condition!=="no_stock"&&ri.description);
     if(!replyItems.length) return;
     const sName=req?.supplier_name||"Supplier";
     const sId=req?.supplier_id||"";

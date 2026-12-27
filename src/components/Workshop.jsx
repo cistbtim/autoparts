@@ -11,6 +11,7 @@ import { MechanicDashboard } from "./ws/MechanicDashboard.jsx";
 import { PayPanel } from "./ws/PayLock.jsx";
 import { useReleases } from "../lib/useReleases.js";
 import { payLockText, payState } from "../lib/payLock.js";
+import { replyExVat, supplierReplyLines } from "../lib/supplierPrices.js";
 import { partNoKind, normPartNo, KIND_LABEL, findPartsByNos, searchParts, createPartForNo } from "../lib/partNo.js";
 import { CSS } from "../styles.js";
 import { ErrorBoundary, LogoSVG, ShopLogo, Overlay, MHead, FL, FG, FD, DriveImg, StatusBadge, ImgPreview, ImgLightbox, CompareLightbox, AdBanner, RenewalDocsModal } from "../components/shared.jsx";
@@ -4493,9 +4494,8 @@ function SupplierSendModal({job, items, wsStock=[], wsSuppliers=[], wsVehicles=[
   const [selected,    setSelected]    = useState(jobItemIds);
   // Extra parts typed manually  { id, label, sku }
   const [extraParts,  setExtraParts]  = useState([]);
-  const [generatedLink, setGeneratedLink] = useState("");
+  const [sentLink,    setSentLink]    = useState({key:"", url:""}); // link of the inquiry already sent from this window
   const [linkCopied,    setLinkCopied]   = useState(false);
-  const [generatingLink,setGeneratingLink]=useState(false);
   const [extraInput,  setExtraInput]  = useState("");
   const [extraQty,    setExtraQty]    = useState(1);
   // A stock match picked from the autocomplete that's flagged qty_per_cylinder
@@ -4592,7 +4592,6 @@ function SupplierSendModal({job, items, wsStock=[], wsSuppliers=[], wsVehicles=[
 
   const toggleItem = id => {
     setSelected(p => p.includes(id) ? p.filter(x => x !== id) : [...p, id]);
-    setGeneratedLink("");
   };
 
   // existingMatch (optional): a wsStock row picked from the autocomplete list below
@@ -4693,7 +4692,7 @@ function SupplierSendModal({job, items, wsStock=[], wsSuppliers=[], wsVehicles=[
   localReplies.forEach(rep => {
     const req = history.find(r => r.id===rep.request_id);
     if (!req) return;
-    _lines(rep.items).forEach(ri => {
+    supplierReplyLines(rep, req, quotes, settings?.tax_rate).forEach(ri => {
       if (ri.condition==="no_stock") _addNoStock(ri.description, req.supplier_name||"Supplier");
       else _addPrice(ri.description, req.supplier_name||"Supplier", +ri.price||0);
     });
@@ -4762,6 +4761,8 @@ function SupplierSendModal({job, items, wsStock=[], wsSuppliers=[], wsVehicles=[
     ...(link ? [SEP, `🔗 Quote link (tap to price):`, link] : []),
   ].filter(l => l !== null).join("\n");
 
+  const linkKey = [supplierId, phone, ...selectedItems.map(i=>`${i.id}x${i.qty}`)].join("|");
+  const generatedLink = sentLink.key===linkKey ? sentLink.url : "";
   const msgLines = buildMsg(generatedLink);
   const waUrl = phone ? waLink(phone, msgLines) : null;
 
@@ -4783,29 +4784,6 @@ function SupplierSendModal({job, items, wsStock=[], wsSuppliers=[], wsVehicles=[
     photo_side:        jobVehicle?.photo_side        || "",
   };
 
-  // Pre-generate the supplier quote link in the background as soon as we have a
-  // phone number + selected items, instead of waiting until the "Send via
-  // WhatsApp" click. Kicking off the network call *after* the click and only
-  // then navigating the popup loses the browser's fresh user-gesture by the
-  // time it resolves, which leaves the wa.me tab stuck on its redirect screen
-  // (a second click works because generatedLink is cached by then). Generating
-  // ahead of time means the click can navigate synchronously.
-  const autoLinkKeyRef = useRef("");
-  useEffect(()=>{
-    if(!phone||!onGenerateLink||selectedItems.length===0||generatedLink||generatingLink) return;
-    const key=phone+"|"+selectedItems.map(i=>i.id).join(",");
-    if(autoLinkKeyRef.current===key) return;
-    const t=setTimeout(()=>{
-      autoLinkKeyRef.current=key;
-      setGeneratingLink(true);
-      const linkItems=selectedItems.map(i=>({description:i.label,qty:i.qty,sku:i.sku}));
-      const info={job_id:job.id,vehicle_reg:job.vehicle_reg||"",supplier_id:chosenSupplier?.id||null,supplier_name:chosenSupplier?.name||"",supplier_phone:chosenSupplier?.phone||manualPhone||"",supplier_vat_inclusive:chosenSupplier?.vat_inclusive||false,...vehiclePayload};
-      onGenerateLink(info,linkItems).then(setGeneratedLink).catch(()=>{}).finally(()=>setGeneratingLink(false));
-    },400);
-    return ()=>clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[phone,selectedItems.map(i=>i.id).join(","),generatedLink,generatingLink]);
-
   const logSend = (viaGroup=false) => {
     if (!onLogSend) return;
     onLogSend({
@@ -4823,10 +4801,34 @@ function SupplierSendModal({job, items, wsStock=[], wsSuppliers=[], wsVehicles=[
     });
   };
 
+  // The inquiry is recorded (and the job moves to "getting prices") only when the user sends or copies it,
+  // never just for choosing a supplier. onGenerateLink returns the link at once and saves in the background,
+  // so WhatsApp can open inside the click (opening it after a wait leaves the wa.me tab stuck).
+  const sentRef = useRef({key:"", url:""});
+
+  // Records the inquiry once and returns the message to send
+  const recordSend = (viaGroup=false) => {
+    if (!(chosenSupplier||phone) || !selectedItems.length) return buildMsg();
+    if (!onGenerateLink) { logSend(viaGroup); return buildMsg(); }
+    if (sentRef.current.key!==linkKey) {
+      const linkItems = selectedItems.map(i=>({description:i.label,qty:i.qty,sku:i.sku}));
+      const info = {job_id:job.id,vehicle_reg:job.vehicle_reg||"",supplier_id:chosenSupplier?.id||null,supplier_name:chosenSupplier?.name||"",supplier_phone:chosenSupplier?.phone||manualPhone||"",supplier_vat_inclusive:chosenSupplier?.vat_inclusive||false,...vehiclePayload};
+      const {url, saved} = onGenerateLink(info, linkItems);
+      sentRef.current = {key:linkKey, url};
+      setSentLink(sentRef.current);
+      saved.then(ok=>{
+        if (ok) return;
+        if (sentRef.current.url===url) { sentRef.current = {key:"", url:""}; setSentLink(sentRef.current); }
+        alert("The inquiry was not saved, so the supplier's link will not work. Check the internet connection and send it again.");
+      });
+    }
+    return buildMsg(sentRef.current.url);
+  };
+
   const copyMsg = () => {
-    navigator.clipboard.writeText(msgLines).then(() => {
+    navigator.clipboard.writeText(recordSend()).then(() => {
       setCopied(true); setTimeout(() => setCopied(false), 2000);
-    });
+    }).catch(()=>alert("Could not copy the message"));
   };
 
   // Once an extra part's onSaveItem finishes and the parent refreshes its items
@@ -5050,7 +5052,7 @@ function SupplierSendModal({job, items, wsStock=[], wsSuppliers=[], wsVehicles=[
               <option value="Used Parts">Used Parts</option>
               <option value="Dealer">Dealer</option>
             </select>
-            <select className="inp" style={{flex:1}} value={supplierId} onChange={e=>{setSupplierId(e.target.value);setManualPhone("");setGeneratedLink("");}}>
+            <select className="inp" style={{flex:1}} value={supplierId} onChange={e=>{setSupplierId(e.target.value);setManualPhone("");}}>
               <option value="">— Select supplier —</option>
               {(()=>{
                 const pool=brandPool.filter(s=>{
@@ -5078,7 +5080,7 @@ function SupplierSendModal({job, items, wsStock=[], wsSuppliers=[], wsVehicles=[
         </div>
       )}
       <input className="inp" placeholder="Or enter phone number: +27 83 123 4567"
-        value={manualPhone} onChange={e=>{setManualPhone(e.target.value);setSupplierId("");setGeneratedLink("");}}
+        value={manualPhone} onChange={e=>{setManualPhone(e.target.value);setSupplierId("");}}
         style={{marginBottom:14}}/>
 
       {/* Custom note */}
@@ -5094,60 +5096,24 @@ function SupplierSendModal({job, items, wsStock=[], wsSuppliers=[], wsVehicles=[
       <pre style={{background:"var(--surface2)",border:"1px solid var(--border)",borderRadius:10,padding:"12px 14px",fontSize:12,lineHeight:1.65,whiteSpace:"pre-wrap",wordBreak:"break-word",maxHeight:180,overflowY:"auto",marginBottom:14,color:"var(--text1)",fontFamily:"DM Mono,monospace"}}>
         {msgLines}
       </pre>
+      {!generatedLink&&onGenerateLink&&(chosenSupplier||phone)&&selectedItems.length>0&&(
+        <div style={{fontSize:11,color:"var(--text3)",margin:"-6px 0 12px"}}>🔗 {tk("ssLinkOnSend")}</div>
+      )}
 
       {/* Actions */}
       <div style={{display:"flex",flexDirection:"column",gap:8}}>
-        {/* Direct WhatsApp — auto-generates quote link first */}
         {phone&&(
-          <button
-            disabled={generatingLink}
-            style={{width:"100%",background:generatingLink?"#4ade80":"#25D366",border:"none",fontSize:15,padding:"13px 0",fontWeight:700,borderRadius:10,color:"#fff",cursor:generatingLink?"not-allowed":"pointer",transition:"background .2s"}}
-            onClick={async()=>{
-              if(generatingLink) return;
-              // Open blank window NOW (synchronous) so browsers don't block the popup
-              const win=window.open("about:blank","_blank");
-              let link=generatedLink;
-              let linkFailed=false;
-              if(!link&&onGenerateLink&&selectedItems.length>0){
-                setGeneratingLink(true);
-                try{
-                  const linkItems=selectedItems.map(i=>({description:i.label,qty:i.qty,sku:i.sku}));
-                  const info={job_id:job.id,vehicle_reg:job.vehicle_reg||"",supplier_id:chosenSupplier?.id||null,supplier_name:chosenSupplier?.name||"",supplier_phone:chosenSupplier?.phone||manualPhone||"",supplier_vat_inclusive:chosenSupplier?.vat_inclusive||false,...vehiclePayload};
-                  link=await onGenerateLink(info,linkItems);
-                  setGeneratedLink(link);
-                }catch(e){ linkFailed=true; }
-                finally{setGeneratingLink(false);}
-              }
-              // onGenerateLink already inserted the DB record — only log manually if it failed
-              if(linkFailed) logSend(false);
-              const fullMsg=buildMsg(link||"");
-              const url=waLink(phone,fullMsg);
-              if(win) win.location=url; else window.open(url,"_blank");
-            }}>
-            {generatingLink?"⏳ Generating link…":"📲 Send via WhatsApp"}
+          <button disabled={!selectedItems.length}
+            style={{width:"100%",background:"#25D366",border:"none",fontSize:15,padding:"13px 0",fontWeight:700,borderRadius:10,color:"#fff",cursor:selectedItems.length?"pointer":"not-allowed",opacity:selectedItems.length?1:.45}}
+            onClick={()=>window.open(waLink(phone,recordSend()),"_blank")}>
+            📲 Send via WhatsApp
           </button>
         )}
         {/* WhatsApp Group — copy message then open group */}
         {chosenSupplier?.group_link&&(
-          <button style={{width:"100%",background:"#128C7E",border:"none",fontSize:14,padding:"12px 0",fontWeight:700,borderRadius:10,color:"#fff",cursor:"pointer"}}
-            onClick={async()=>{
-              let link=generatedLink;
-              let linkFailed=false;
-              if(!link&&onGenerateLink&&selectedItems.length>0){
-                setGeneratingLink(true);
-                try{
-                  const linkItems=selectedItems.map(i=>({description:i.label,qty:i.qty,sku:i.sku}));
-                  const info={job_id:job.id,vehicle_reg:job.vehicle_reg||"",supplier_id:chosenSupplier?.id||null,supplier_name:chosenSupplier?.name||"",supplier_phone:chosenSupplier?.phone||manualPhone||"",supplier_vat_inclusive:chosenSupplier?.vat_inclusive||false,...vehiclePayload};
-                  link=await onGenerateLink(info,linkItems);
-                  setGeneratedLink(link);
-                  await new Promise(r=>setTimeout(r,2000));
-                }catch(e){ linkFailed=true; }
-                finally{setGeneratingLink(false);}
-              }
-              if(linkFailed) logSend(true);
-              const fullMsg=buildMsg(link||"");
-              navigator.clipboard.writeText(fullMsg).then(()=>{ window.open(chosenSupplier.group_link,"_blank"); });
-            }}>
+          <button disabled={!selectedItems.length}
+            style={{width:"100%",background:"#128C7E",border:"none",fontSize:14,padding:"12px 0",fontWeight:700,borderRadius:10,color:"#fff",cursor:selectedItems.length?"pointer":"not-allowed",opacity:selectedItems.length?1:.45}}
+            onClick={()=>navigator.clipboard.writeText(recordSend(true)).then(()=>window.open(chosenSupplier.group_link,"_blank")).catch(()=>alert("Could not copy the message"))}>
             👥 Copy & Open Group Chat
           </button>
         )}
@@ -5207,7 +5173,7 @@ function SupplierSendModal({job, items, wsStock=[], wsSuppliers=[], wsVehicles=[
               const existingQuote = quotes.find(q=>q.request_id===r.id);
               const qLines = existingQuote ? (() => { try { return JSON.parse(existingQuote.line_items||"[]"); } catch { return []; } })() : [];
               const digitalReply = localReplies.find(rep=>rep.request_id===r.id);
-              const replyItems = digitalReply ? (() => { try { return JSON.parse(digitalReply.items||"[]"); } catch { return []; } })() : [];
+              const replyItems = digitalReply ? supplierReplyLines(digitalReply, r, [], settings?.tax_rate) : [];
               const inStockReplies = replyItems.filter(ri=>ri.condition!=="no_stock");
               const noStockReplies = replyItems.filter(ri=>ri.condition==="no_stock");
               // Nudge: no reply and no quote yet → show how long it has been waiting, a reminder button, and suppliers not asked yet
@@ -5248,7 +5214,7 @@ Thank you!`) : null;
                           </div>
                           <div style={{display:"flex",gap:6,alignItems:"center",flexShrink:0}}>
                             <span style={{fontSize:10,color:ri.condition==="in_stock"?"var(--green)":"#fbbf24",fontWeight:600}}>{ri.condition==="in_stock"?"✅ Stock":"📦 Order"}</span>
-                            {+ri.price>0&&<span style={{fontFamily:"Rajdhani,sans-serif",fontWeight:700,color:"var(--accent)"}}>{(+ri.price).toLocaleString(undefined,{minimumFractionDigits:2})}</span>}
+                            {+ri.price>0&&<span style={{fontFamily:"Rajdhani,sans-serif",fontWeight:700,color:"var(--accent)"}}>{(+ri.price).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}{replyExVat(r)&&<span style={{fontSize:10,fontWeight:500,color:"var(--text3)"}}> {tk("ssExVat").replace("{price}",(+ri.entered_price).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}))}</span>}</span>}
                           </div>
                         </div>
                       ))}
@@ -8586,7 +8552,7 @@ function WorkshopJobDetail({pay={},onPaySaved,onReleased,onMoveStage,wsEstimator
             if (sel) {
               markup = +be.markup||0;
               price = sellPrice(sel.price, markup, round10);
-              costField = {cost_price: sel.price};
+              costField = {cost_price: sel.price, price_locked: true};
             } else {
               if (isNaN(price)) price = +item.unit_price||0;
               if (price !== +item.unit_price) markup = costP > 0 ? +((price/costP - 1)*100).toFixed(1) : +(item.markup_pct||0);
@@ -8623,8 +8589,7 @@ function WorkshopJobDetail({pay={},onPaySaved,onReleased,onMoveStage,wsEstimator
           sqReplies.forEach(rep=>{
             const req = wsSupplierRequests.find(r=>r.id===rep.request_id);
             const supName = req?.supplier_name||"Supplier";
-            const replyItems = (() => { try { return JSON.parse(rep.items||"[]"); } catch { return []; } })();
-            replyItems.forEach(ri=>{
+            supplierReplyLines(rep, req, jobSupQts, settings?.tax_rate).forEach(ri=>{
               if(ri.condition==="no_stock") return;
               const key=(ri.description||"").toLowerCase().trim();
               if(!supCostMap[key]) supCostMap[key]=[];
@@ -8724,7 +8689,7 @@ function WorkshopJobDetail({pay={},onPaySaved,onReleased,onMoveStage,wsEstimator
             const mu = +markupPct||0;
             const sellP = sellPrice(sc.price, mu, round10);
             // A) Apply price to job item
-            await onSaveItem({...item, cost_price:sc.price, markup_pct:mu, unit_price:sellP, total:sellP*(+item.qty||1)});
+            await onSaveItem({...item, cost_price:sc.price, markup_pct:mu, unit_price:sellP, total:sellP*(+item.qty||1), price_locked:true});
             // B) Create Purchase Order for the spare shop
             if(onSaveWsPurchaseOrder){
               const shopName = wsProfile?.linked_branch_name||wsProfile?.spare_shop_name||"Spare Shop";
@@ -8907,8 +8872,7 @@ function WorkshopJobDetail({pay={},onPaySaved,onReleased,onMoveStage,wsEstimator
                       onClick={async()=>{
                         const markup=+pricePopup.markup||0;
                         const sellP=sellPrice(sc.price, markup, round10);
-                        const lockPick=["highest","lowest"].includes(wsProfile?.quote_price_rule);
-                        await onSaveItem({...pricePopup.item,cost_price:sc.price,markup_pct:markup,unit_price:sellP,total:sellP*(+pricePopup.item.qty||1),...(lockPick?{price_locked:true}:{})});
+                        await onSaveItem({...pricePopup.item,cost_price:sc.price,markup_pct:markup,unit_price:sellP,total:sellP*(+pricePopup.item.qty||1),price_locked:true});
                         setPricePopup(null);
                       }}
                       style={{width:"100%",padding:"10px",borderRadius:10,border:`1px solid ${isShopSel?"rgba(22,163,74,.4)":"transparent"}`,
@@ -8966,7 +8930,7 @@ function WorkshopJobDetail({pay={},onPaySaved,onReleased,onMoveStage,wsEstimator
                       🏪 Order from Spare Shop
                     </button>
                     <button onClick={async()=>{
-                      await onSaveItem({...wsShopPartView.currentItem,cost_price:wsShopPartView.price,markup_pct:markup,unit_price:sellP,total:sellP*(+wsShopPartView.currentItem.qty||1)});
+                      await onSaveItem({...wsShopPartView.currentItem,price_locked:true,cost_price:wsShopPartView.price,markup_pct:markup,unit_price:sellP,total:sellP*(+wsShopPartView.currentItem.qty||1)});
                       setWsShopPartView(null);
                     }} style={{width:"100%",padding:"10px",borderRadius:10,border:"1px solid rgba(22,163,74,.4)",background:"rgba(22,163,74,.1)",color:"#16a34a",fontWeight:700,fontSize:13,fontFamily:"Rajdhani,sans-serif",cursor:"pointer"}}>
                       Apply Price Only (+{markup}% = {fmtAmt(sellP)})
@@ -11178,7 +11142,7 @@ function WorkshopJobDetail({pay={},onPaySaved,onReleased,onMoveStage,wsEstimator
             onDeleteItem={onDeleteItem}
             onSaveWsStock={onSaveWsStock}
             onSaveWsSupplier={onSaveWsSupplier}
-            onGenerateLink={onGenerateWsQuoteLink?(info,linkItems)=>onGenerateWsQuoteLink(info,linkItems).then(url=>{advanceStage("sourcing");return url;}):undefined}
+            onGenerateLink={onGenerateWsQuoteLink?(info,linkItems)=>{const r=onGenerateWsQuoteLink(info,linkItems);r.saved.then(ok=>{if(ok)advanceStage("sourcing");});return r;}:undefined}
             onCreatePO={wsRole==="mechanic"?undefined:(onSaveWsPurchaseOrder?(poData)=>{if(orderLocked())return;onSaveWsPurchaseOrder(poData,poData.items||[]);advanceStage("parts");setSupplierModal(false);if(onViewPurchaseOrders)onViewPurchaseOrders();}:undefined)}
             onClose={()=>setSupplierModal(false)}/>
         </Overlay>

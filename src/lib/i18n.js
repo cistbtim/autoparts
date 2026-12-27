@@ -455,6 +455,7 @@ export const T = {
     wfNote: "You can switch at any time. No job is lost or changed.",
     jhTitle: "History", jhAll: "All", jhPaid: "Paid", jhCancelled: "Cancelled", jhUnpaid: "Not paid", jhAllYears: "All years",
     jhSearch: "Search all years: plate, customer, car", jhClear: "Clear search", jhNoMatch: "No job card matches in any year.", jhNone: "No job cards here.",
+    ssLinkOnSend: "The price link is added when you send or copy the message.", ssExVat: "({price} excl. VAT)",
     jhPrev: "Previous", jhNext: "Next", jhOlder: "{n} older than 30 days are in History",
     qTitle: "Waiting for me",
     qLate: "{n} overdue",

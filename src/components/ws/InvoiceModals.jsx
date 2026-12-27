@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { getSettings, curSym } from "../../lib/settings.js";
 import { fmtAmt } from "../../lib/helpers.js";
+import { supplierReplyLines } from "../../lib/supplierPrices.js";
 import { Overlay, MHead, FL, FG, FD } from "../shared.jsx";
 import { printWorkshopQuote } from "./Print.jsx";
 import { QuoteInfoNotice } from "./QuoteInfoCheck.jsx";
@@ -11,7 +12,7 @@ function safeParse(s,fallback){ try{ return JSON.parse(s||"[]"); }catch{ return 
 // lines (formally returned quotes + pending digital replies) back to job items
 // by sku (preferred) or description text — same matching rule used when a
 // supplier quote is saved and auto-applies its price to a job item.
-function buildCandidatesByItem(items,jobSupQuotes,wsSupplierRequests,sqReplies){
+function buildCandidatesByItem(items,jobSupQuotes,wsSupplierRequests,sqReplies,taxRate){
   const byItem={};
   const add=(jobItem,entry)=>{ (byItem[jobItem.id]||=[]).push(entry); };
   const matchItem=(sku,name)=>items.find(i=>
@@ -33,7 +34,7 @@ function buildCandidatesByItem(items,jobSupQuotes,wsSupplierRequests,sqReplies){
 
   sqReplies.forEach(rep=>{
     const req=wsSupplierRequests.find(r=>r.id===rep.request_id);
-    safeParse(rep.items,[]).filter(ri=>ri.condition!=="no_stock"&&+ri.price>0&&ri.description).forEach(ri=>{
+    supplierReplyLines(rep,req,jobSupQuotes,taxRate).filter(ri=>ri.condition!=="no_stock"&&+ri.price>0&&ri.description).forEach(ri=>{
       const jobItem=matchItem((ri.sku||"").trim(),ri.description);
       if(jobItem) add(jobItem,{key:`rep-${rep.id}-${ri.description}`,label:req?.supplier_name||"Supplier",price:+ri.price,source:"reply"});
     });
@@ -90,7 +91,7 @@ export function WsQuoteModal({job,items,existing,settings,vehicles=[],parts=[],w
   const [noLabourConfirmed,setNoLabourConfirmed]=useState(false);
 
   const jobSupQuotes = wsSupplierQuotes.filter(q=>q.job_id===job.id);
-  const candidatesByItem = buildCandidatesByItem(items,jobSupQuotes,wsSupplierRequests,sqReplies);
+  const candidatesByItem = buildCandidatesByItem(items,jobSupQuotes,wsSupplierRequests,sqReplies,settings?.tax_rate);
   const hasLabour = selItems.some(i=>i.type==="labour");
   const blockedNoLabour = !hasLabour && selItems.length>0 && !noLabourConfirmed;
   const noPriceCount = selItems.filter(i=>!(candidatesByItem[i.id]?.length>0)).length;

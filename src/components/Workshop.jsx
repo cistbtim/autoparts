@@ -361,8 +361,8 @@ export function WorkshopPage({onRefreshDash,onMoveStage,wsEstimator=false,jobs,j
   const ST_BG    = {"Pending":"rgba(96,165,250,.12)","Checkup":"rgba(56,189,248,.12)","In Progress":"rgba(251,191,36,.12)","Quoting":"rgba(167,139,250,.12)","Ordered":"rgba(129,140,248,.12)","Done":"rgba(52,211,153,.12)","Delivered":"rgba(100,116,139,.12)"};
 
   const kanbanSt = (job) => {
-    if (job.is_problem)                          return {label:"⚠️ Problem Job",       color:"#f87171", bg:"rgba(248,113,113,.15)"};
     if (job.is_cancelled)                        return {label:"🚫 Cancelled",         color:"#ef4444", bg:"rgba(239,68,68,.15)"};
+    if (job.is_problem)                          return {label:"⚠️ Problem Job",       color:"#f87171", bg:"rgba(248,113,113,.15)"};
     const inv = jobInvoice(job.id);
     if (inv?.status==="paid")                    return {label:"💚 Payment Received",   color:"#10b981", bg:"rgba(16,185,129,.15)"};
     if (inv)                                     return {label:"🧾 Invoiced",           color:"#ff7a2e", bg:"rgba(255,122,46,.15)"};
@@ -512,7 +512,7 @@ export function WorkshopPage({onRefreshDash,onMoveStage,wsEstimator=false,jobs,j
     await onSaveJob({...job, is_problem:false, status:job.problem_prev_status||"Pending"});
   };
   const cancelJob = async(job) => {
-    await onSaveJob({...job, is_cancelled:true, cancelled_prev_status:job.status});
+    await onSaveJob({...job, is_cancelled:true, is_problem:false, cancelled_prev_status:job.status});
   };
   const uncancelJob = async(job) => {
     await onSaveJob({...job, is_cancelled:false, status:job.cancelled_prev_status||"Pending"});
@@ -7027,7 +7027,7 @@ function WorkshopJobDetail({pay={},onPaySaved,onReleased,onMoveStage,wsEstimator
                   <button
                     onClick={()=>{
                       if(isCancelled) return onSaveJob({...job,is_cancelled:false,status:job.cancelled_prev_status||"Pending"});
-                      if(window.confirm(`Cancel job ${job.id} for ${job.customer_name}? Customer didn't proceed.`)) onSaveJob({...job,is_cancelled:true,cancelled_prev_status:job.status});
+                      if(window.confirm(`Cancel job ${job.id} for ${job.customer_name}? Customer didn't proceed.`)) onSaveJob({...job,is_cancelled:true,is_problem:false,cancelled_prev_status:job.status});
                     }}
                     title={isCancelled?"Reopen — return to previous stage":"Cancel job — customer didn't proceed"}
                     style={{background:"none",border:"none",cursor:"pointer",padding:"2px",flexShrink:0,display:"flex",flexDirection:"column",alignItems:"center",gap:1}}>

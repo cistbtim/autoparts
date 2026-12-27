@@ -1,3 +1,4 @@
+import { invoiceStatus } from "../../lib/invoiceMoney.js";
 import { useState } from "react";
 import { getSettings, curSym } from "../../lib/settings.js";
 import { fmtAmt } from "../../lib/helpers.js";
@@ -348,7 +349,7 @@ export function WsPaymentModal({invoice,settings,onSave,onClose}) {
     const gapDays=invoice.invoice_date&&date?Math.round((new Date(date)-new Date(invoice.invoice_date))/86400000):0;
     if(gapDays>7&&!window.confirm(`The invoice is dated ${invoice.invoice_date} but the payment date is ${date} (${gapDays} days later).\n\nIs this payment date correct?\n\nPress Cancel to change it (e.g. to the invoice date).`)) return;
     const newPaid=Math.min((+invoice.paid_amount||0)+paid,+invoice.total||0);
-    const newStatus=newPaid>=(+invoice.total||0)?"paid":newPaid>0?"partial":"unpaid";
+    const newStatus=invoiceStatus(invoice.total,newPaid);
     setSaving(true);
     try{
       await onSave({
@@ -544,7 +545,7 @@ export function WorkshopInvoiceModal({job,items,settings,onSave,onClose,t,prefil
   // Deposit already received on the quotation becomes the first payment on the invoice
   const dep=prefill.deposit||null;
   const depPaid=dep?Math.min(+dep.amount||0,selTotal):0;
-  const depStatus=depPaid>0?(depPaid>=selTotal?"paid":"partial"):"unpaid";
+  const depStatus=invoiceStatus(selTotal,depPaid);
 
   const handleCreate=async(payNow=false)=>{
     if(selItems.length===0){alert("Select at least one item to invoice.");return;}

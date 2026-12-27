@@ -5,6 +5,7 @@ import { getSettings, updateSettings, loadSettings, C, curSym } from "./lib/sett
 import { T, registerLang, getLangs, setCurrentLang, tSt, ts, tk } from "./lib/i18n.js";
 import { canAutoMove, hasStages, isFullFlow, stageDef, stageOf } from "./lib/jobStages.js";
 import { isPayLock } from "./lib/payLock.js";
+import { roundInvoice, settleInvoices } from "./lib/invoiceMoney.js";
 import { openJobs } from "./lib/jobActivity.js";
 import { sellPrice, nameWithTags, toImgUrl, toSaveUrl, toLogoUrl, extractDriveId, stripCacheBuster, toFullUrl, partPhotoUrls, today, fmtAmt, fmtDT, fmtD, makeId, makeToken, detectGeoLocation, waLink, mailLink, stripFlag, openPartLabelsWindow, normMake, REF_REFERRER_REWARD_DAYS } from "./lib/helpers.js";
 import { partNoKind, ensureLinks } from "./lib/partNo.js";
@@ -970,7 +971,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
       db.workshopJobs.clear().then(()=>db.workshopJobs.bulkPut(freshJobs)).catch(()=>{});
       db.workshopJobItems.clear().then(()=>db.workshopJobItems.bulkPut(freshItems)).catch(()=>{});
     }
-    setWorkshopInvoices(Array.isArray(rest[7])?rest[7]:[]);
+    setWorkshopInvoices(settleInvoices(rest[7]));
     setWorkshopQuotes(Array.isArray(rest[8])?rest[8]:[]);
     setWorkshopCustomers(Array.isArray(rest[9])?rest[9]:[]);
     setWorkshopVehicles(Array.isArray(rest[10])?rest[10]:[]);
@@ -1333,7 +1334,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
       branch_stock:             [isBranchUser&&user.branch_id?`branch_id=eq.${user.branch_id}&select=*`:"select=*", d=>setBranchStock(Array.isArray(d)?d:[])],
       workshop_jobs:            [`select=*&order=date_in.desc${wsF}`,                d=>{const arr=Array.isArray(d)?d:[]; setWorkshopJobs(arr); db.workshopJobs.clear().then(()=>db.workshopJobs.bulkPut(arr)).catch(()=>{});}],
       workshop_job_items:       [`select=*${wsF}`,                                   d=>{const arr=Array.isArray(d)?d:[]; setWorkshopJobItems(arr); db.workshopJobItems.clear().then(()=>db.workshopJobItems.bulkPut(arr)).catch(()=>{});}],
-      workshop_invoices:        [`select=*&order=invoice_date.desc${wsF}`,           d=>setWorkshopInvoices(Array.isArray(d)?d:[])],
+      workshop_invoices:        [`select=*&order=invoice_date.desc${wsF}`,           d=>setWorkshopInvoices(settleInvoices(d))],
       workshop_quotes:          [`select=*&order=quote_date.desc${wsF}`,             d=>setWorkshopQuotes(Array.isArray(d)?d:[])],
       workshop_customers:       [`select=*&order=name.asc${wsF}`,                    d=>setWorkshopCustomers(Array.isArray(d)?d:[])],
       workshop_vehicles:        [`select=*&order=reg.asc${wsF}`,                     d=>setWorkshopVehicles(Array.isArray(d)?d:[])],
@@ -1389,7 +1390,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
     setWorkshopJobItems(Array.isArray(items)?items:[]);
     db.workshopJobs.clear().then(()=>db.workshopJobs.bulkPut(Array.isArray(jobs)?jobs:[])).catch(()=>{});
     db.workshopJobItems.clear().then(()=>db.workshopJobItems.bulkPut(Array.isArray(items)?items:[])).catch(()=>{});
-    setWorkshopInvoices(Array.isArray(invoices)?invoices:[]);
+    setWorkshopInvoices(settleInvoices(invoices));
     setWorkshopQuotes(Array.isArray(quotes)?quotes:[]);
     setWorkshopCustomers(Array.isArray(wsCustomers)?wsCustomers:[]);
     setWorkshopVehicles(Array.isArray(wsVehicles)?wsVehicles:[]);
@@ -2294,7 +2295,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
   };
   const saveWorkshopInvoice=async(inv)=>{
     const {id,...rest}=inv;
-    const payload={...rest, id:id||makeId("WSI"), workshop_id:wsId||null};
+    const payload={...roundInvoice(rest), id:id||makeId("WSI"), workshop_id:wsId||null};
     const res=await api.insert("workshop_invoices",payload);
     if(res&&!Array.isArray(res)&&(res.code||res.message))
       throw new Error(res.message||res.hint||res.code);
@@ -2302,7 +2303,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
     await refreshTables("workshop_invoices","workshop_jobs"); showToast("Invoice created");
   };
   const updateWorkshopInvoice=async(id,data)=>{
-    const res=await api.patch("workshop_invoices","id",id,data);
+    const res=await api.patch("workshop_invoices","id",id,roundInvoice(data));
     if(res&&!Array.isArray(res)&&res.message) throw new Error(res.message);
     await refreshTables("workshop_invoices"); showToast("Invoice updated");
   };
@@ -2396,7 +2397,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
       vehicle_reg:job.vehicle_reg||"",
       invoice_date:new Date().toISOString().slice(0,10),
       due_date:quote.valid_until||"",
-      subtotal, tax, total, status:"unpaid",
+      ...roundInvoice({subtotal, tax, total}), status:"unpaid",
       notes:`Converted from Quote ${quote.id}${quote.notes?"\n"+quote.notes:""}`,
     });
     await api.patch("workshop_quotes","id",quote.id,{status:"converted"});

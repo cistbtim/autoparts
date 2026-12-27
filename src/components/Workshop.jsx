@@ -5,6 +5,7 @@ import { getSettings, C, curSym } from "../lib/settings.js";
 import { sellPrice, effMarkupPct, quoteViewText, DEFAULT_QUOTE_VIEW, fmtAmt, fmtDT, fmtD, makeId, makeToken, today, toImgUrl, partPhotoUrls, waLink, REF_NEWCOMER_BONUS_DAYS, REF_REFERRER_REWARD_DAYS, normMake, openLabelWindow, openPartLabelsWindow, openShelfLabelWindow, parseComboItems, justBrakesUrl, justBrakesHasMakePage, SAFELINE_BRAKES_URL, nemigaVinUrl, isChineseVin, CHINACARMART_URL } from "../lib/helpers.js";
 import { tSt, tk } from "../lib/i18n.js";
 import { hasStages, isFullFlow, stageOf } from "../lib/jobStages.js";
+import { invoiceStatus } from "../lib/invoiceMoney.js";
 import { openJobs } from "../lib/jobActivity.js";
 import { OwnerToday } from "./ws/OwnerToday.jsx";
 import { MechanicDashboard } from "./ws/MechanicDashboard.jsx";
@@ -10247,7 +10248,7 @@ function WorkshopJobDetail({pay={},onPaySaved,onReleased,onMoveStage,wsEstimator
           {invoice ? (()=>{
             // Derive status from amounts — the stored status can go stale when the
             // invoice total is edited after a payment (e.g. "partial" with R0 balance).
-            const invSt=(+invoice.total||0)>0&&(+invoice.paid_amount||0)>=(+invoice.total||0)?"paid":(+invoice.paid_amount||0)>0?"partial":"unpaid";
+            const invSt=invoiceStatus(invoice.total,invoice.paid_amount);
             return (<>
             <div className="card" style={{padding:16,marginBottom:12,borderLeft:`3px solid ${invSt==="paid"?"var(--green)":invSt==="partial"?"var(--yellow)":"var(--red)"}`}}>
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}>

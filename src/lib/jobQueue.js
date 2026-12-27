@@ -1,5 +1,5 @@
 // "Waiting for me" lists and overdue marks. One definition of how long a job may stay in a stage, used by every start page.
-import { stageOf } from "./jobStages.js";
+import { quotingMore, stageOf } from "./jobStages.js";
 
 const DAY = 864e5;
 // Days a job may stay in each stage; the owner can change them (workshop_profiles.stage_limits)
@@ -21,6 +21,7 @@ export const longestFirst = (a, b) => startOf(a) - startOf(b) || String(a.date_i
 export function mechanicQueue(open, payOf) {
   return open.flatMap((job) => {
     const st = stageOf(job);
+    if (quotingMore(job)) return [{ job, todo: "qm_repair" }];
     if (["to_check", "checking", "repair"].includes(st)) return [{ job, todo: `qm_${st}` }];
     if (st === "await_customer") { const p = payOf(job); if (p.ready && p.ok) return [{ job, todo: p.agreed ? "qm_go" : "qm_released" }]; }
     return [];
@@ -39,6 +40,6 @@ export function estimatorQueue({ open, jobs, invoices, orders, asked, payOf }) {
   });
   // Finished but not invoiced. closed_at is only there for jobs finished since stages were switched on, so old cards stay out.
   const billed = new Set(invoices.map((i) => i.job_id));
-  jobs.forEach((job) => { if (!job.is_cancelled && stageOf(job) === "done" && job.closed_at && job.status !== "Delivered" && !billed.has(job.id)) rows.push({ job, todo: "qe_invoice" }); });
+  jobs.forEach((job) => { if (!job.is_cancelled && stageOf(job) === "done" && job.closed_at && job.status !== "Delivered" && !billed.has(job.id)) rows.push({ job, todo: job.declined_at ? "qe_fee" : "qe_invoice" }); });
   return rows.sort((a, b) => longestFirst(a.job, b.job));
 }

@@ -1,4 +1,5 @@
-﻿import { useState, useEffect, useRef } from "react";
+﻿import { withFeeNote } from "../lib/checkFee.js";
+import { useState, useEffect, useRef } from "react";
 import { api, tolerantWrite, SUPABASE_URL, SUPABASE_KEY, uploadToStorage } from "../lib/api.js";
 import { PartPhoto } from "../components/PartPhoto.jsx";
 import { readVat, saveVat } from "../lib/vatMemory.js";
@@ -1145,7 +1146,7 @@ export function QuoteConfirmPage({token}) {
   const [job,setJob]=useState(null);
   const [vehPhotos,setVehPhotos]=useState([]); // [{url,label}] — every angle on the workshop vehicle record
   const [photoView,setPhotoView]=useState(null); // index into vehPhotos for the lightbox
-  const [items,setItems]=useState([]);
+  const [rawItems,setItems]=useState([]);
   const [shopSettings,setShopSettings]=useState({});
   const [wsProfile,setWsProfile]=useState({});
   const [loading,setLoading]=useState(true);
@@ -1289,6 +1290,7 @@ export function QuoteConfirmPage({token}) {
 
   const sym=curSym(shopSettings.currency||"R");
   const fmt=v=>`${sym} ${(+v||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}`;
+  const items=withFeeNote(rawItems,fmt,t.wsqWaived);
   // Use workshop profile info if available, fall back to main shop settings
   const bizName=wsProfile.name||shopSettings.shop_name||"Auto Workshop";
   const bizPhone=wsProfile.phone||wsProfile.whatsapp||shopSettings.phone||"";

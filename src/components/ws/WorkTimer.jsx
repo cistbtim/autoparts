@@ -76,7 +76,7 @@ function Chips({ options, isOn, onPick }) {
 
 function StartModal({ job, full, pay, me, names, running, jobName, onSave, onClose }) {
   const [name, setName] = useState(job.assigned_to || job.mechanic || (me.role === "mechanic" ? me.name : ""));
-  const [kind, setKind] = useState(() => defaultKind(full && hasStages(job), stageOf(job)));
+  const [kind, setKind] = useState(() => defaultKind(full && hasStages(job), stageOf(job), job));
   const [busy, setBusy] = useState(false);
   const busyOn = running.filter((e) => same(e.mechanic_name, name) && name.trim());
   const already = busyOn.some((e) => e.job_id === job.id);
@@ -87,7 +87,7 @@ function StartModal({ job, full, pay, me, names, running, jobName, onSave, onClo
       <FL label="Mechanic *" />
       <input className="inp" list="ws-timer-names" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" />
       <datalist id="ws-timer-names">{names.map((n) => <option key={n} value={n} />)}</datalist>
-      {full && hasStages(job) && <div style={{ marginTop: 12 }}><WorkKind value={kind} onChange={setKind} /></div>}
+      {full && hasStages(job) && <div style={{ marginTop: 12 }}><WorkKind value={kind} onChange={setKind} refit={"declined_at" in job} /></div>}
       {blocked && <p style={{ fontSize: 14, fontWeight: 700, padding: "10px 12px", borderRadius: 8, background: "rgba(251,191,36,.16)", marginBottom: 8 }}>{payLockText(pay)} {tk("plCheckOk")}</p>}
       {busyOn.length > 0 && (
         <p style={{ fontSize: 13, color: already ? "var(--red)" : "#b45309", marginTop: 8 }}>
@@ -253,7 +253,7 @@ export function WorkTimerPage({ wsId, jobs = [], wsVehicles = [], me, wsLocked, 
     if (isDbError(res)) { alert("Could not start the timer: " + (res.message || res.code)); return false; }
     setModal(null); setNow(Date.now());
     await reload();
-    await onMoveStage?.(job.id, kind === "check" ? "checking" : "repair", true);
+    if (kind !== "refit") await onMoveStage?.(job.id, kind === "check" ? "checking" : "repair", true);
     return true;
   };
   const reuse = async (job, date) => {
@@ -361,7 +361,7 @@ export function WorkTimerPage({ wsId, jobs = [], wsVehicles = [], me, wsLocked, 
                   </div>
                 </div>
               )}
-              {list.length > 0 && !run.some((e) => runMin(e, now) > FORGOTTEN_MIN) && <div style={{ fontSize: 12, color: "var(--text3)", marginTop: 6 }}>Total worked: <b>{fmtDur(total)}</b>{["check", "repair"].map((k) => [k, list.filter((e) => e.kind === k).reduce((s, e) => s + (e.ended_at ? +e.minutes || 0 : runMin(e, now)), 0)]).filter(([, m]) => m > 0).map(([k, m]) => ` · ${tk(`tmKind_${k}`)} ${fmtDur(m)}`).join("")}</div>}
+              {list.length > 0 && !run.some((e) => runMin(e, now) > FORGOTTEN_MIN) && <div style={{ fontSize: 12, color: "var(--text3)", marginTop: 6 }}>Total worked: <b>{fmtDur(total)}</b>{["check", "repair", "refit"].map((k) => [k, list.filter((e) => e.kind === k).reduce((s, e) => s + (e.ended_at ? +e.minutes || 0 : runMin(e, now)), 0)]).filter(([, m]) => m > 0).map(([k, m]) => ` · ${tk(`tmKind_${k}`)} ${fmtDur(m)}`).join("")}</div>}
 
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 12 }}>
                 {!wsLocked && !job.is_cancelled && <button className={`btn btn-sm ${run.length ? "btn-ghost" : "btn-primary"}`} style={{ flex: "1 1 auto" }} onClick={() => setModal({ type: "start", job })}>{run.length ? "+ Mechanic" : list.length ? "▶ Resume" : "▶ Start"}</button>}

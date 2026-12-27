@@ -1,3 +1,4 @@
+import { billItems } from "../../lib/checkFee.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Overlay, MHead } from "../shared.jsx";
 import { HelpIcon } from "../HelpIcon.jsx";
@@ -59,7 +60,7 @@ export function JobTimeProfitCard({ job, items, wsId, wsRole, userName, wsLocked
   const [now, setNow] = useState(() => Date.now());
   const [name, setName] = useState(() => savedName() || userName || job?.mechanic || "");
   const [pickedKind, setKind] = useState(null); // null = follow the stage the job is in
-  const kind = pickedKind || defaultKind(full && hasStages(job), stageOf(job));
+  const kind = pickedKind || defaultKind(full && hasStages(job), stageOf(job), job);
   const kindField = hasStages(job) ? { kind } : {};
   const blocked = !!pay?.locked && kind === "repair"; // a check may always start
   const [mh, setMh] = useState("0");
@@ -123,7 +124,7 @@ export function JobTimeProfitCard({ job, items, wsId, wsRole, userName, wsLocked
     if (isPayLock(res)) { setErr(tk("plBlocked")); return; }
     if (isDbError(res)) { fail(res); return; }
     reload();
-    onMoveStage?.(job.id, kind === "check" ? "checking" : "repair", true);
+    if (kind !== "refit") onMoveStage?.(job.id, kind === "check" ? "checking" : "repair", true);
   };
   const stop = async (e) => {
     setBusy(true); setErr("");
@@ -183,7 +184,7 @@ export function JobTimeProfitCard({ job, items, wsId, wsRole, userName, wsLocked
 
           <span style={lbl}>Mechanic</span>
           <input className="inp" value={name} onChange={e => rememberName(e.target.value)} placeholder="Name" style={{ marginBottom: 10, fontSize: 16, fontWeight: 600 }}/>
-          {full && hasStages(job) && !mine && !wsLocked && <WorkKind value={kind} onChange={setKind} />}
+          {full && hasStages(job) && !mine && !wsLocked && <WorkKind value={kind} onChange={setKind} refit={"declined_at" in job} />}
           {blocked && !mine && !wsLocked && <div style={{ fontSize: 14, fontWeight: 700, padding: "10px 12px", borderRadius: 8, background: "rgba(251,191,36,.16)", marginBottom: 10 }}>{payLockText(pay)} {tk("plCheckOk")}</div>}
           {!wsLocked && (mine
             ? <button className="btn" disabled={busy} onClick={() => stop(mine)} style={{ width: "100%", height: 54, fontSize: 17, fontWeight: 800, background: "linear-gradient(135deg,#dc2626,#ef4444)", color: "#fff", border: "none", borderRadius: 14 }}>⏹ Stop timer</button>
@@ -363,7 +364,7 @@ export function WsPerformanceReport({ wsId, jobs = [], jobItems = [] }) {
       const o = byMech[k] = byMech[k] || { name: k, minutes: 0, jobs: new Set(), labour: 0, earned: 0 };
       const mins = entryMinutes(e, now);
       o.minutes += mins; o.jobs.add(e.job_id);
-      const lab = jobFinancials(itemsByJob[e.job_id] || []).labourRevenue;
+      const lab = jobFinancials(billItems(jobById[e.job_id], itemsByJob[e.job_id])).labourRevenue;
       if (jobMinutes[e.job_id] > 0) o.labour += lab * (mins / jobMinutes[e.job_id]);
     }
     // technician pay earned on jobs that fall in the period
@@ -379,7 +380,7 @@ export function WsPerformanceReport({ wsId, jobs = [], jobItems = [] }) {
 
   const profitRows = jobs
     .filter(j => inRange(j.date_in) && !j.is_cancelled && (itemsByJob[j.id] || []).length > 0)
-    .map(j => ({ j, f: jobFinancials(itemsByJob[j.id], paysByJob[j.id] || []) }))
+    .map(j => ({ j, f: jobFinancials(billItems(j, itemsByJob[j.id]), paysByJob[j.id] || []) }))
     .sort((a, b) => b.f.profit - a.f.profit);
 
   const totals = profitRows.reduce((s, r) => ({ rev: s.rev + r.f.revenue, cost: s.cost + r.f.partsCost, pay: s.pay + r.f.labourCost, profit: s.profit + r.f.profit }), { rev: 0, cost: 0, pay: 0, profit: 0 });

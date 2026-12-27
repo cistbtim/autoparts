@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { api, tolerantWrite, setDemoMode, SUPABASE_URL, SUPABASE_KEY } from "./lib/api.js";
 import { getSettings, updateSettings, loadSettings, C, curSym } from "./lib/settings.js";
 import { T, registerLang, getLangs, setCurrentLang, tSt, ts, tk } from "./lib/i18n.js";
-import { canAutoMove, hasStages, isFullFlow, stageDef, stageOf } from "./lib/jobStages.js";
+import { agreedSince, canAutoMove, hasStages, isFullFlow, quotingMore, stageDef, stageOf } from "./lib/jobStages.js";
 import { isPayLock } from "./lib/payLock.js";
 import { roundInvoice, settleInvoices } from "./lib/invoiceMoney.js";
 import { openJobs } from "./lib/jobActivity.js";
@@ -2052,18 +2052,34 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
   // Moves a job to another stage. auto = follows from an action (price request sent, quotation sent, …):
   // it only goes forward. The job is read fresh first, so an old screen never moves it backwards.
   const stageActor=user.name||user.wsUsername||user.username||"Staff";
-  const moveJobStage=async(jobId,to,auto=false)=>{
+  const moveJobStage=async(jobId,to,auto=false,extra=null)=>{
     if(!jobId) return false;
     const rows=await api.fresh("workshop_jobs",`id=eq.${encodeURIComponent(jobId)}&select=*`).catch(()=>null);
     const cur=Array.isArray(rows)?rows[0]:null;
     const fail=(m)=>{ showToast(isPayLock(m)?tk("plBlocked"):`❌ ${tk("stgMoveFailed")}${m?`: ${m}`:""}`,"err"); return false; };
     if(!cur) return fail();
     if(auto&&(cur.is_cancelled||!canAutoMove(stageOf(cur),to))) return true;
+    if(auto&&quotingMore(cur)&&["checking","parts","repair"].includes(to)&&!agreedSince(cur,workshopQuotes)) return true;
     const patch=hasStages(cur)?{stage:to,stage_actor:stageActor}:{status:stageDef(to).status};
+    if(cur.declined_at&&to!=="done") Object.assign(patch,{declined_at:null,decline_reason:null}); // the customer changed their mind
+    if(cur.found_more_at&&(!quotingMore(cur)||!quotingMore({...cur,stage:to}))) patch.found_more_at=null; // that round is over
+    if(extra) Object.assign(patch,extra);
     const res=await api.patch("workshop_jobs","id",jobId,patch).catch(e=>({message:e.message}));
     if(res&&!Array.isArray(res)&&(res.code||res.message)) return fail(res.message||res.code);
     const row=Array.isArray(res)&&res[0]?res[0]:{...cur,...patch};
     setWorkshopJobs(p=>p.map(j=>j.id===jobId?{...j,...row}:j));
+    return true;
+  };
+  // The customer declined. Charging the inspection fee finishes the job, ready to invoice; waiving it cancels the job.
+  const declineJob=async(jobId,{reason,charge})=>{
+    const rows=await api.fresh("workshop_jobs",`id=eq.${encodeURIComponent(jobId)}&select=*`).catch(()=>null);
+    const cur=Array.isArray(rows)?rows[0]:null;
+    if(!cur) return false;
+    const patch={declined_at:new Date().toISOString(),decline_reason:reason,is_problem:false,stage_actor:stageActor,
+      ...(charge?{stage:"done"}:{is_cancelled:true,cancelled_prev_status:cur.status})};
+    const res=await api.patch("workshop_jobs","id",jobId,patch).catch(e=>({message:e.message}));
+    if(!Array.isArray(res)||!res[0]) return false;
+    setWorkshopJobs(p=>p.map(j=>j.id===jobId?{...j,...res[0]}:j));
     return true;
   };
   const saveWorkshopJob=async(data, onProgress)=>{
@@ -2142,6 +2158,8 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
         problem_prev_status:str(d.problem_prev_status),
         is_cancelled:d.is_cancelled||false,
         cancelled_prev_status:str(d.cancelled_prev_status),
+        // Opened again after the customer had declined
+        ...(d.id&&!d.is_cancelled&&!["Done","Delivered"].includes(d.status)&&workshopJobs.some(j=>j.id===d.id&&j.declined_at)?{declined_at:null,decline_reason:null}:{}),
         notes:str(d.notes),
         // Left out when the caller didn't pass them, so other forms never clear them
         assigned_to:d.assigned_to===undefined?undefined:str(d.assigned_to),
@@ -2309,7 +2327,8 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
   };
   const deleteWorkshopInvoice=async(id,jobId)=>{
     await api.delete("workshop_invoices","id",id);
-    if(jobId) await api.patch("workshop_jobs","id",jobId,{status:"In Progress",...(workshopJobs.some(hasStages)?{stage_actor:stageActor}:{})});
+    // A declined job stays finished: only its inspection fee is invoiced
+    if(jobId&&!workshopJobs.some(j=>j.id===jobId&&j.declined_at)) await api.patch("workshop_jobs","id",jobId,{status:"In Progress",...(workshopJobs.some(hasStages)?{stage_actor:stageActor}:{})});
     await refreshTables("workshop_invoices","workshop_jobs"); showToast("Invoice deleted","err");
   };
   const saveWorkshopQuote=async(q)=>{
@@ -9359,7 +9378,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
             wsRole={wsRole}
             wsController={wsController}
             wsEstimator={wsEstimator}
-            onMoveStage={moveJobStage}
+            onMoveStage={moveJobStage} onDeclineJob={declineJob}
             wsMe={{name:user.name||user.wsUsername||user.username||"Staff",role:wsSubRole,key:(user.wsUsername?`sub:${user.wsUsername}`:`${role==="admin"?"admin":"main"}:${user.username||user.id}`).toLowerCase()}}
             wsId={wsId}
             role={role}

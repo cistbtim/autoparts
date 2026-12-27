@@ -93,9 +93,9 @@ export function WsQuoteModal({job,items,existing,settings,vehicles=[],parts=[],w
 
   const jobSupQuotes = wsSupplierQuotes.filter(q=>q.job_id===job.id);
   const candidatesByItem = buildCandidatesByItem(items,jobSupQuotes,wsSupplierRequests,sqReplies,settings?.tax_rate);
-  const hasLabour = selItems.some(i=>i.type==="labour");
+  const hasLabour = selItems.some(i=>i.type==="labour"&&!i.is_check_fee);
   const blockedNoLabour = !hasLabour && selItems.length>0 && !noLabourConfirmed;
-  const noPriceCount = selItems.filter(i=>!(candidatesByItem[i.id]?.length>0)).length;
+  const noPriceCount = selItems.filter(i=>!i.is_check_fee&&!(candidatesByItem[i.id]?.length>0)).length;
 
   const applyPrice=async(itemId,c)=>{
     if(!onApplySupplierPrice) return;
@@ -161,7 +161,7 @@ export function WsQuoteModal({job,items,existing,settings,vehicles=[],parts=[],w
                         })}
                       </div>
                     )}
-                    {candidates.length===0&&(
+                    {candidates.length===0&&!i.is_check_fee&&(
                       <div style={{marginTop:4}} title="No supplier price on record for this item — cost not verified">
                         <span style={{fontSize:10,fontWeight:600,color:"var(--yellow)",whiteSpace:"nowrap"}}>⚠️ no supplier price</span>
                       </div>

@@ -1,3 +1,4 @@
+import { billItems, withFeeNote } from "../../lib/checkFee.js";
 import { getSettings, curSym } from "../../lib/settings.js";
 import { toImgUrl, waLink, groupedRowsHtml, buildQuoteView } from "../../lib/helpers.js";
 
@@ -551,10 +552,10 @@ function vehiclePhotosHtml(photoList) {
 }
 
 export function printWorkshopInvoice(job, allItems, invoice, settings, photos={}, vehicles=[]) {
-  const items = sortForPrint(allItems);
   const dispModel = resolveVehicleModel(job, vehicles);
   const C = curSym(settings.currency||getSettings().currency);
   const fmt = v => `${C} ${(+v||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}`;
+  const items = withFeeNote(sortForPrint(billItems(job,allItems)),fmt);
   const subtotal = items.reduce((s,i)=>s+(+i.total||0),0);
   const discount = Math.min(subtotal, Math.max(0, +invoice?.discount_amount||0)); // set when converted from a discounted quote
   const taxAmt   = settings.vat_number ? (subtotal-discount)*(settings.tax_rate||0)/100 : 0;
@@ -722,12 +723,13 @@ export function printWorkshopInvoice(job, allItems, invoice, settings, photos={}
 
 export function printWorkshopQuote(job, allItems, quote, settings, photos={}, shareMode=false, vehicles=[], parts=[], view=null) {
   // Only print the items actually selected for this quote (quote.selected_item_ids), not every item on the job.
-  const items = quote.selected_item_ids
+  const picked = quote.selected_item_ids
     ? (()=>{ try{ const ids=new Set(JSON.parse(quote.selected_item_ids)); const f=allItems.filter(i=>ids.has(i.id)); return f.length>0?f:allItems; }catch{ return allItems; } })()
     : allItems;
   const dispModel = resolveVehicleModel(job, vehicles);
   const C = curSym(settings.currency||getSettings().currency);
   const fmt = v => `${C} ${(+v||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}`;
+  const items = withFeeNote(picked,fmt);
   const subtotal = items.reduce((s,i)=>s+(+i.total||0),0);
   const discount = Math.min(subtotal, Math.max(0, +quote.discount_amount||0));
   const taxAmt   = settings.vat_number ? (subtotal-discount)*(settings.tax_rate||0)/100 : 0;

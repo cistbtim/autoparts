@@ -28,7 +28,7 @@ export function checkQuoteInfo({ job = {}, quote = null, items = [], today = "" 
   const recommended = gaps.filter((f) => f.advice).map((f) => f.label);
 
   const nameOf = (i) => i.description || i.part_sku || "Item";
-  const noPrice = items.filter((i) => !(+i.total > 0) && !(+i.unit_price > 0));
+  const noPrice = items.filter((i) => !i.is_check_fee && !(+i.total > 0) && !(+i.unit_price > 0));
   const noCost = items.filter((i) => i.type === "part" && !(+i.cost_price > 0));
   if (!items.length) required.push("At least one part or labour line");
   if (noPrice.length) required.push(`Selling price for: ${noPrice.map(nameOf).join(", ")}`);

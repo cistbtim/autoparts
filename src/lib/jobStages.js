@@ -44,4 +44,12 @@ export function fmtStay(ms) {
 
 // Kind of work a new timer starts with. In the simple workflow everything counts as repair;
 // in the full one a car that is still being checked starts as a check.
-export const defaultKind = (full, stage) => (full && ["to_check", "checking"].includes(stage) ? "check" : "repair");
+// After the customer declined, the only work left is putting the old parts back.
+export const defaultKind = (full, stage, job) => (full && job?.declined_at ? "refit" : full && ["to_check", "checking"].includes(stage) ? "check" : "repair");
+
+// "Found more work" sent a car in repair back for prices (docs/ws_phase3b.sql). Until the new quotation is agreed,
+// the work already agreed goes on, so starting a repair timer must not move the car past the quotation.
+const QUOTING = ["sourcing", "to_quote", "await_customer"];
+export const quotingMore = (job) => !!job?.found_more_at && QUOTING.includes(stageOf(job));
+export const agreedSince = (job, quotes) => (quotes || []).some((q) => q.job_id === job.id && new Date(q.created_at) > new Date(job.found_more_at)
+  && q.confirm_status !== "declined" && (q.confirm_status === "confirmed" || ["accepted", "converted"].includes(q.status)));

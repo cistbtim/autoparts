@@ -734,7 +734,11 @@ export function groupedRowsHtml(items, rowFn, fmt, ungroupedFn) {
 //   labour : each labour line with its price / one "Labour" line / hidden (folded into the group / grand total)
 // Returns display rows [{kind:"head"|"line", type, label, note, qty, unit, total, item}] — sums always match the items.
 export const DEFAULT_QUOTE_VIEW = { parts: "detail", labour: "show" };
-export function buildQuoteView(items, view) {
+export function buildQuoteView(allItems, view) {
+  // The inspection fee always has its own line, also when labour is hidden or added up: the customer must see it, waived or not
+  const items = allItems.filter(i => !i.is_check_fee);
+  if (items.length < allItems.length) return [...buildQuoteView(items, view), ...allItems.filter(i => i.is_check_fee)
+    .map(i => ({ kind: "line", type: i.type, label: i.description || "", qty: i.qty, unit: i.unit_price, total: i.total, item: i }))];
   const v = { ...DEFAULT_QUOTE_VIEW, ...(view || {}) };
   const grp = i => String(i.work_group || "").trim();
   const isL = i => i.type === "labour";

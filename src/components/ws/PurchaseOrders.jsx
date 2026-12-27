@@ -357,7 +357,7 @@ export function WsCreatePoFromJobModal({job,jobItems=[],wsSupplierQuotes=[],wsSu
   );
 }
 
-export function WsPurchaseOrdersPage({purchaseOrders=[],poItems=[],wsSuppliers=[],wsStock=[],settings,wsSupplierQuotes=[],wsSqReplies=[],wsSupplierRequests=[],initialViewPoId=null,onClearInitialView,onSave,onDelete,onReceive,wsLocked=false}) {
+export function WsPurchaseOrdersPage({purchaseOrders=[],poItems=[],wsSuppliers=[],wsStock=[],settings,wsSupplierQuotes=[],wsSqReplies=[],wsSupplierRequests=[],initialViewPoId=null,onClearInitialView,onSave,onDelete,onReceive,wsLocked=false,lockTextOf}) {
   const C=curSym(settings?.currency||getSettings().currency);
   const fmt=v=>`${C}${(+v||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}`;
   const [modal,setModal]=useState(null); // null | {mode:"add"|"edit"|"view"|"receive", po?}
@@ -469,7 +469,7 @@ export function WsPurchaseOrdersPage({purchaseOrders=[],poItems=[],wsSuppliers=[
         </div>
       }
       {(modal?.mode==="add"||modal?.mode==="edit")&&(
-        <WsPurchaseOrderModal po={modal.po||null} wsSuppliers={wsSuppliers} settings={settings}
+        <WsPurchaseOrderModal po={modal.po?{...modal.po,_items:JSON.stringify(poItems.filter(i=>i.po_id===modal.po.id))}:null} wsSuppliers={wsSuppliers} settings={settings}
           wsSupplierQuotes={wsSupplierQuotes} wsSqReplies={wsSqReplies} wsSupplierRequests={wsSupplierRequests}
           onSave={async(po,items)=>{await onSave(po,items);setModal(null);}}
           onClose={()=>setModal(null)}/>
@@ -551,7 +551,7 @@ export function WsPurchaseOrdersPage({purchaseOrders=[],poItems=[],wsSuppliers=[
               <button className="btn btn-ghost" onClick={()=>setModal({mode:"edit",po:viewPo})}>✏️ Edit</button>
               {viewPhone&&viewItems.length>0&&(
                 <a href={waLink(viewPhone,buildViewWaMsg())} target="_blank" rel="noreferrer"
-                  className="btn btn-sm" onClick={async()=>{ if(viewPo.status==="draft") await onSave({...viewPo,status:"sent"},viewItems); }}
+                  className="btn btn-sm" onClick={async(e)=>{ const lock=viewPo.status==="draft"&&lockTextOf?.(viewPo.job_id); if(lock){ e.preventDefault(); alert(lock); return; } if(viewPo.status==="draft") await onSave({...viewPo,status:"sent"},viewItems); }}
                   style={{background:"rgba(37,211,102,.15)",color:"#25d366",border:"1px solid rgba(37,211,102,.3)",textDecoration:"none",display:"flex",alignItems:"center",gap:4}}>
                   📤 Send via WhatsApp
                 </a>
@@ -559,6 +559,7 @@ export function WsPurchaseOrdersPage({purchaseOrders=[],poItems=[],wsSuppliers=[
               {!viewPhone&&viewSupplier?.group_link&&viewItems.length>0&&(
                 <button className="btn btn-sm" style={{background:"rgba(37,211,102,.15)",color:"#25d366",border:"1px solid rgba(37,211,102,.3)"}}
                   onClick={async()=>{
+                    const lock=viewPo.status==="draft"&&lockTextOf?.(viewPo.job_id); if(lock){ alert(lock); return; }
                     await navigator.clipboard.writeText(buildViewWaMsg());
                     window.open(viewSupplier.group_link,"_blank");
                     if(viewPo.status==="draft") await onSave({...viewPo,status:"sent"},viewItems);
@@ -652,12 +653,12 @@ export function WsPurchaseOrderModal({po,wsSuppliers=[],settings,wsSupplierQuote
     if(!resolvedName.trim()){alert("Supplier name required");return;}
     if(!items.some(i=>i.description.trim())){alert("Add at least one item");return;}
     setSaving(true);
-    await onSave({
+    try{ await onSave({
       id:po?.id||undefined,
       supplier_id:suppId||null,supplier_name:resolvedName,
       status,notes,job_id:jobId||null,supplier_quote_ref:sqRef.trim()||null,
       expected_at:expectedAt?new Date(expectedAt).toISOString():null,
-    },items.filter(i=>i.description.trim()));
+    },items.filter(i=>i.description.trim())); }catch(e){ alert(e.message); }
     setSaving(false);
   };
 

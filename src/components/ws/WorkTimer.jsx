@@ -5,6 +5,7 @@ import { makeId } from "../../lib/helpers.js";
 import { sendJobMessage } from "../../lib/jobMessages.js";
 import { defaultKind, hasStages, stageOf } from "../../lib/jobStages.js";
 import { tk } from "../../lib/i18n.js";
+import { isPayLock, payLockText } from "../../lib/payLock.js";
 import { SetupNotice } from "./wsSetup.jsx";
 import { WorkKind } from "./WorkKind.jsx";
 import { carPhotos, fmtDur, isDbError, isMissingTable } from "./wsUtil.js";
@@ -73,12 +74,13 @@ function Chips({ options, isOn, onPick }) {
   );
 }
 
-function StartModal({ job, full, me, names, running, jobName, onSave, onClose }) {
+function StartModal({ job, full, pay, me, names, running, jobName, onSave, onClose }) {
   const [name, setName] = useState(job.assigned_to || job.mechanic || (me.role === "mechanic" ? me.name : ""));
   const [kind, setKind] = useState(() => defaultKind(full && hasStages(job), stageOf(job)));
   const [busy, setBusy] = useState(false);
   const busyOn = running.filter((e) => same(e.mechanic_name, name) && name.trim());
   const already = busyOn.some((e) => e.job_id === job.id);
+  const blocked = !!pay?.locked && kind === "repair"; // a check may always start
   return (
     <Overlay onClose={onClose} maxWidth={440}>
       <MHead title={`▶ Start work: ${job.vehicle_reg || "job"}`} onClose={onClose} />
@@ -86,6 +88,7 @@ function StartModal({ job, full, me, names, running, jobName, onSave, onClose })
       <input className="inp" list="ws-timer-names" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" />
       <datalist id="ws-timer-names">{names.map((n) => <option key={n} value={n} />)}</datalist>
       {full && hasStages(job) && <div style={{ marginTop: 12 }}><WorkKind value={kind} onChange={setKind} /></div>}
+      {blocked && <p style={{ fontSize: 14, fontWeight: 700, padding: "10px 12px", borderRadius: 8, background: "rgba(251,191,36,.16)", marginBottom: 8 }}>{payLockText(pay)} {tk("plCheckOk")}</p>}
       {busyOn.length > 0 && (
         <p style={{ fontSize: 13, color: already ? "var(--red)" : "#b45309", marginTop: 8 }}>
           {already ? `${name.trim()} already has a timer running on this car.` : `${name.trim()} still has a timer running on ${busyOn.map((e) => jobName(e.job_id)).join(", ")}.`}
@@ -93,7 +96,7 @@ function StartModal({ job, full, me, names, running, jobName, onSave, onClose })
       )}
       <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
         <button className="btn btn-ghost" style={{ flex: 1 }} onClick={onClose}>Cancel</button>
-        <button className="btn btn-primary" style={{ flex: 2 }} disabled={busy || !name.trim() || already}
+        <button className="btn btn-primary" style={{ flex: 2 }} disabled={busy || !name.trim() || already || blocked}
           onClick={async () => { setBusy(true); if (!(await onSave(name.trim(), kind))) setBusy(false); }}>{busy ? "Starting…" : "▶ Start timer"}</button>
       </div>
     </Overlay>
@@ -170,7 +173,7 @@ function ReuseModal({ job, days, now, onSave, onClose }) {
   );
 }
 
-export function WorkTimerPage({ wsId, jobs = [], wsVehicles = [], me, wsLocked, modelOf, statusOf, full = false, onOpenJob, onMoveStage, onRefresh }) {
+export function WorkTimerPage({ wsId, jobs = [], wsVehicles = [], me, wsLocked, modelOf, statusOf, full = false, payOf, onOpenJob, onMoveStage, onRefresh }) {
   const [entries, setEntries] = useState([]);
   const [state, setState] = useState("loading"); // loading | ok | missing | failed
   const [now, setNow] = useState(() => Date.now());
@@ -246,6 +249,7 @@ export function WorkTimerPage({ wsId, jobs = [], wsVehicles = [], me, wsLocked, 
   };
   const start = async (job, name, kind) => {
     const res = await api.insert(TABLE, { id: makeId("TE"), workshop_id: String(wsId), job_id: job.id, mechanic_name: name, started_at: new Date().toISOString(), ...(hasStages(job) ? { kind } : {}) }).catch((e) => ({ message: e.message }));
+    if (isPayLock(res)) { alert(tk("plBlocked")); onRefresh?.(); return false; }
     if (isDbError(res)) { alert("Could not start the timer: " + (res.message || res.code)); return false; }
     setModal(null); setNow(Date.now());
     await reload();
@@ -370,7 +374,7 @@ export function WorkTimerPage({ wsId, jobs = [], wsVehicles = [], me, wsLocked, 
         })}
       </div>
 
-      {modal?.type === "start" && <StartModal job={modal.job} full={full} me={me} names={names} running={running} jobName={jobName} onSave={(name, kind) => start(modal.job, name, kind)} onClose={() => setModal(null)} />}
+      {modal?.type === "start" && <StartModal job={modal.job} pay={payOf?.(modal.job)} full={full} me={me} names={names} running={running} jobName={jobName} onSave={(name, kind) => start(modal.job, name, kind)} onClose={() => setModal(null)} />}
       {modal?.type === "note" && <NoteModal job={modal.job} car={carOf(modal.job)} entry={modal.entry} about={modal.about} now={now} onSave={(v) => save(modal.job, modal.entry, v)} onClose={() => setModal(null)} />}
       {modal?.type === "reuse" && <ReuseModal job={modal.job} days={modal.days} now={now} onSave={(date) => reuse(modal.job, date)} onClose={() => setModal(null)} />}
       {photos && <ImgLightbox urls={photos} onClose={() => setPhotos(null)} />}

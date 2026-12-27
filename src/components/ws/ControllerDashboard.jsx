@@ -3,7 +3,8 @@ import { FL, ImgLightbox, MHead, Overlay } from "../shared.jsx";
 import { api } from "../../lib/api.js";
 import { tk } from "../../lib/i18n.js";
 import { lastUpdates, openJobs } from "../../lib/jobActivity.js";
-import { JOB_MSG_TABLE, isForMe, sendJobMessage } from "../../lib/jobMessages.js";
+import { overdueDays, stageLimit } from "../../lib/jobQueue.js";
+import { JOB_MSG_TABLE, isAuto, isForMe, sendJobMessage } from "../../lib/jobMessages.js";
 import { STAGES, stageLabelKey, stageOf } from "../../lib/jobStages.js";
 import { CarThumb } from "./CarThumb.jsx";
 import { MessageRow } from "./JobMessages.jsx";
@@ -12,7 +13,7 @@ import { carPhotos, isDbError } from "./wsUtil.js";
 const STUCK_DAYS = 3;
 const AGES = [["a", STUCK_DAYS, 14], ["b", 15, 60], ["c", 61, Infinity]]; // groups in the "no update" list
 const QUICK = ["work", "parts", "cust", "test", "ready"];
-const SEND_TO = ["memo", "reception", "parts", "owner", "mechanic"];
+const SEND_TO = ["memo", "reception", "estimator", "parts", "owner", "mechanic"];
 const card = { background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 14, padding: 12 };
 const plain = { padding: 0, border: "none", background: "none", fontFamily: "inherit", cursor: "pointer" };
 
@@ -71,7 +72,7 @@ function UpdateModal({ job, names, today, onSave, onClose }) {
 }
 
 // The job controller's start page: which jobs need following up. No prices here: this login never sees money.
-export function ControllerDashboard({ view, setView, jobs, wsVehicles, loading, invoices, quotes, requests, supplierQuotes, replies, full, wsId, me, today, wsLocked, onOpenJob, onRefresh }) {
+export function ControllerDashboard({ view, setView, jobs, wsVehicles, loading, invoices, quotes, requests, supplierQuotes, replies, full, profile, wsId, me, today, wsLocked, onOpenJob, onRefresh }) {
   const [stage, setStage] = useState("");
   const [age, setAge] = useState("");
   const [busy, setBusy] = useState(false);
@@ -103,7 +104,7 @@ export function ControllerDashboard({ view, setView, jobs, wsVehicles, loading, 
   const d = useMemo(() => {
     const note = new Map(), working = new Map();
     const touched = lastUpdates({ jobs, ...x, quotes, requests, supplierQuotes, replies });
-    x.messages.forEach((m) => { if (!note.has(m.job_id)) note.set(m.job_id, m); });
+    x.messages.forEach((m) => { if (!note.has(m.job_id) && !isAuto(m)) note.set(m.job_id, m); });
     x.entries.forEach((e) => {
       if (!e.ended_at) working.set(e.job_id, [...(working.get(e.job_id) || []), e.mechanic_name || "—"]);
     });
@@ -181,6 +182,7 @@ export function ControllerDashboard({ view, setView, jobs, wsVehicles, loading, 
             {job.is_problem ? "⚠️ " : ""}{[tk(stageLabelKey(stageOf(job), full)), here === null ? "" : tk("cdInShop").replace("{n}", here), (job.complaint || "").trim().slice(0, 90)].filter(Boolean).join(" · ")}
           </span>
           <span style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+            {full && overdueDays(job, profile) > 0 && tag(`⏰ ${tk("qOver").replace("{n}", stageLimit(profile, stageOf(job)))}`, "var(--red)")}
             {working.length > 0 && tag(`● ${tk("cdWorking").replace("{names}", working.join(", "))}`, "var(--green)")}
             {mechOf(job) ? tag(`👤 ${mechOf(job)}`) : !working.length && tag(`👤 ${tk("cdNoMech")}`, "var(--red)")}
             {over === null ? tag(`📅 ${tk("cdNoDate")}`, "var(--text3)") : tag(`📅 ${tk("cdDueOn").replace("{date}", ymd(job.due_date))}${over > 0 ? ` · ${tk("cdLate").replace("{n}", over)}` : ""}`, over >= 0 ? "var(--red)" : undefined)}

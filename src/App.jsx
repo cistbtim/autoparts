@@ -2,7 +2,8 @@
 import { api, tolerantWrite, setDemoMode, SUPABASE_URL, SUPABASE_KEY } from "./lib/api.js";
 import { getSettings, updateSettings, loadSettings, C, curSym } from "./lib/settings.js";
 import { T, registerLang, getLangs, setCurrentLang, tSt, ts, tk } from "./lib/i18n.js";
-import { canAutoMove, hasStages, stageDef, stageOf } from "./lib/jobStages.js";
+import { canAutoMove, hasStages, isFullFlow, stageDef, stageOf } from "./lib/jobStages.js";
+import { isPayLock } from "./lib/payLock.js";
 import { openJobs } from "./lib/jobActivity.js";
 import { sellPrice, nameWithTags, toImgUrl, toSaveUrl, toLogoUrl, extractDriveId, stripCacheBuster, toFullUrl, partPhotoUrls, today, fmtAmt, fmtDT, fmtD, makeId, makeToken, detectGeoLocation, waLink, mailLink, stripFlag, openPartLabelsWindow, normMake, REF_REFERRER_REWARD_DAYS } from "./lib/helpers.js";
 import { partNoKind, ensureLinks } from "./lib/partNo.js";
@@ -453,6 +454,10 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
   const [wsBookings,        setWsBookings]        =useState([]);
   const [workshopDocuments,setWorkshopDocuments]=useState([]);
   const [workshopProfile,setWorkshopProfile]=useState({});
+  // A mechanic starts on "waiting for me" in the full workflow. The profile loads after the first screen, so move there once, unless they already went elsewhere.
+  const wsMechHome=role==="workshop"&&wsSubRole==="mechanic"&&isFullFlow(workshopProfile);
+  const mechMoved=useRef(false);
+  useEffect(()=>{ if(wsMechHome&&!mechMoved.current){ mechMoved.current=true; setTab(p=>p==="workshop"?"wsdash":p); } },[wsMechHome]);
   const [scrapVehicles,setScrapVehicles]=useState([]);
   const [scrapParts,setScrapParts]=useState([]);
   const [syCustomers,setSyCustomers]=useState([]);
@@ -1433,7 +1438,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
   // (status, item/quote/invoice badges). Deliberately skips the other ~18 workshop tables that
   // refreshWorkshopData covers, so polling every 30s doesn't reintroduce the full-refetch cost.
   const refreshJobsBoard=useCallback(()=>refreshTables("workshop_jobs","workshop_job_items","workshop_quotes","workshop_invoices"),[refreshTables]);
-  const refreshEstimatorDash=useCallback(()=>refreshTables("workshop_jobs","workshop_invoices","workshop_quotes","ws_supplier_requests","ws_supplier_quotes","ws_sq_replies"),[refreshTables]);
+  const refreshEstimatorDash=useCallback(()=>refreshTables("workshop_jobs","workshop_invoices","workshop_quotes","ws_supplier_requests","ws_supplier_quotes","ws_sq_replies","ws_purchase_orders"),[refreshTables]);
 
   const refreshLoginLogs=useCallback(async()=>{
     setLoginLogsLoading(true);
@@ -2049,7 +2054,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
     if(!jobId) return false;
     const rows=await api.fresh("workshop_jobs",`id=eq.${encodeURIComponent(jobId)}&select=*`).catch(()=>null);
     const cur=Array.isArray(rows)?rows[0]:null;
-    const fail=(m)=>{ showToast(`❌ ${tk("stgMoveFailed")}${m?`: ${m}`:""}`,"err"); return false; };
+    const fail=(m)=>{ showToast(isPayLock(m)?tk("plBlocked"):`❌ ${tk("stgMoveFailed")}${m?`: ${m}`:""}`,"err"); return false; };
     if(!cur) return fail();
     if(auto&&(cur.is_cancelled||!canAutoMove(stageOf(cur),to))) return true;
     const patch=hasStages(cur)?{stage:to,stage_actor:stageActor}:{status:stageDef(to).status};
@@ -2060,7 +2065,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
     return true;
   };
   const saveWorkshopJob=async(data, onProgress)=>{
-    const chk=(r,label)=>{ if(r&&!Array.isArray(r)&&r.message){ throw new Error(`${label}: ${r.message}`); } return r; };
+    const chk=(r,label)=>{ if(r&&!Array.isArray(r)&&r.message){ throw new Error(isPayLock(r)?tk("plBlocked"):`${label}: ${r.message}`); } return r; };
     try {
       let d={...data};
       // If customer_id is set but the customer no longer exists locally, clear it so it gets re-created below
@@ -2399,9 +2404,11 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
   };
   const saveWorkshopCustomer=async(data)=>{
     const {id,...rest}=data;
-    if(id){ await api.patch("workshop_customers","id",id,rest); }
-    else { await api.insert("workshop_customers",{...data, id:makeId("WSC"), workshop_id:wsId||null}); }
-    await refreshTables("workshop_customers"); showToast("Customer saved");
+    const res=id?await api.patch("workshop_customers","id",id,rest)
+      :await api.insert("workshop_customers",{...data, id:makeId("WSC"), workshop_id:wsId||null});
+    await refreshTables("workshop_customers");
+    if(res&&!Array.isArray(res)&&(res.code||res.message)){ showToast(`❌ ${tk("cdSaveFail")}: ${res.message||res.code}`,"err"); return; }
+    showToast("Customer saved");
   };
   const deleteWorkshopCustomer=async(id)=>{
     await api.delete("workshop_customers","id",id);
@@ -2682,7 +2689,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
   };
 
   const saveWsPurchaseOrder=async(po,items=[])=>{
-    const chk=(r,l)=>{ if(r&&!Array.isArray(r)&&(r.code||r.message))throw new Error(`${l}: ${r.message||r.code}`); return r; };
+    const chk=(r,l)=>{ if(isPayLock(r))throw new Error(tk("plBlocked")); if(r&&!Array.isArray(r)&&(r.code||r.message))throw new Error(`${l}: ${r.message||r.code}`); return r; };
     const {id,items:_poItems,...rest}=po; // strip items from po object before DB insert
     if(rest.status==="sent"&&!rest.ordered_at) rest.ordered_at=new Date().toISOString(); // start the "no delivery time" clock
     const isNew=!id;
@@ -5567,7 +5574,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
       {
         id:"grp_ws_jobs", icon:"🔧", label:t.grpWorkshop||"Workshop — Jobs", roles:["workshop"], badge:pendingWsBookings,
         children:[
-          {id:"wsdash",      icon:"🏠",label:tk("edTitle"),   roles:["workshop"], wsRoles:["estimator","controller"]},
+          {id:"wsdash",      icon:"🏠",label:tk("edTitle"),   roles:["workshop"], wsRoles:["estimator","controller",...(wsMechHome?["mechanic"]:[])]},
           {id:"workshop",    icon:"🔧",label:t.wsJobs,       roles:["workshop"]},
           {id:"wstimer",     icon:"⏱️",label:t.wsWorkTimer||"Work Timer", roles:["workshop"], wsRoles:["main","manager","estimator","controller"]},
           {id:"wscustomers", icon:"👥",label:t.wsCustomers,  roles:["workshop"], wsRoles:["main","manager","estimator"]},
@@ -6248,7 +6255,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
             {/* Workshop: app-style bottom tabs — no hamburger */}
             {wsRole==="mechanic" ? (
               <>
-              {wsController&&(
+              {(wsController||wsMechHome)&&(
                 <button className={`mob-nav-btn ${tab==="wsdash"?"on":""}`} onClick={()=>setTab("wsdash")} style={{position:"relative"}}>
                   <span className="mi">🏠</span>
                   <span style={{fontSize:9,marginTop:2}}>{tk("edTitle")}</span>

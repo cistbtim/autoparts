@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import { ImgLightbox } from "../shared.jsx";
 import { tk } from "../../lib/i18n.js";
 import { openJobs } from "../../lib/jobActivity.js";
+import { estimatorQueue, overdueDays } from "../../lib/jobQueue.js";
 import { CarThumb } from "./CarThumb.jsx";
+import { QueueList } from "./QueueList.jsx";
 import { carPhotos } from "./wsUtil.js";
 import { STAGES, fmtStay, stageDef, stageLabelKey, stageOf } from "../../lib/jobStages.js";
 
@@ -14,7 +16,7 @@ const card = { background: "var(--surface)", border: "1px solid var(--border)", 
 const customerKey = (inv, job) => job?.workshop_customer_id || (inv.invoice_customer || job?.customer_name || inv.id).trim().toLowerCase();
 
 // The estimator's start page: open jobs, customers who still owe, supplier prices still awaited, jobs ready to quote.
-export function EstimatorDashboard({ view, setView, jobs, wsVehicles, loading, invoices, requests, supplierQuotes, replies, full, fmt, onOpenJob, onRefresh }) {
+export function EstimatorDashboard({ view, setView, jobs, wsVehicles, loading, invoices, requests, supplierQuotes, replies, orders, payOf, profile, full, fmt, onOpenJob, onRefresh }) {
   const [stage, setStage] = useState("");
   const [busy, setBusy] = useState(false);
   const [photos, setPhotos] = useState(null); // photos of one car, shown large
@@ -62,15 +64,18 @@ export function EstimatorDashboard({ view, setView, jobs, wsVehicles, loading, i
       if (st === "to_quote" || (all.length && !left.length && ["to_check", "checking", "sourcing"].includes(st))) ready.push({ job, all });
     });
     waiting.sort((a, b) => a.first - b.first);
-    return { open, unpaid, waiting, ready, owed: unpaid.reduce((s, c) => s + c.total, 0), left: waiting.reduce((s, w) => s + w.left.length, 0) };
-  }, [jobs, invoices, requests, supplierQuotes, replies]);
+    const todo = full ? estimatorQueue({ open, jobs, invoices, orders, payOf, asked: (id) => [...(asked.get(id)?.values() || [])] }) : [];
+    return { todo, open, unpaid, waiting, ready, owed: unpaid.reduce((s, c) => s + c.total, 0), left: waiting.reduce((s, w) => s + w.left.length, 0) };
+  }, [jobs, invoices, requests, supplierQuotes, replies, orders, payOf, full]);
 
   const stages = STAGES.map((s) => ({ ...s, n: d.open.filter((j) => stageOf(j) === s.key).length })).filter((s) => s.n);
   const picked = stages.some((s) => s.key === stage) ? stage : "";
   const shown = picked ? d.open.filter((j) => stageOf(j) === picked) : d.open;
   const refresh = async () => { setBusy(true); try { await onRefresh(); } finally { setBusy(false); } };
 
+  const late = d.todo.filter((r) => overdueDays(r.job, profile)).length;
   const tiles = [
+    ...(full ? [["todo", "👉", "qTitle", d.todo.length, late ? tk("qLate").replace("{n}", late) : ""]] : []),
     ["open", "🔧", "edOpen", d.open.length, ""],
     ["unpaid", "💳", "edUnpaid", d.unpaid.length, d.unpaid.length ? tk("edOwing").replace("{amount}", fmt(d.owed)) : ""],
     ["waiting", "⏳", "edWaiting", d.left, d.waiting.length ? tk("edOnJobs").replace("{n}", d.waiting.length) : ""],
@@ -109,7 +114,7 @@ export function EstimatorDashboard({ view, setView, jobs, wsVehicles, loading, i
             style={{ ...card, display: "flex", flexDirection: "column", textAlign: "left", color: "var(--text)", cursor: "pointer", fontFamily: "inherit", borderColor: view === key ? "var(--accent)" : "var(--border)" }}>
             <span style={{ flex: 1, fontSize: 12, fontWeight: 700, color: "var(--text2)" }}>{icon} {tk(label)}</span>
             <span style={{ display: "block", fontFamily: "Rajdhani,sans-serif", fontWeight: 700, fontSize: 28, lineHeight: 1.2 }}>{loading && !jobs.length ? "…" : n}</span>
-            <span style={{ display: "block", fontSize: 12, color: "var(--text3)", minHeight: 16 }}>{note}</span>
+            <span style={{ display: "block", fontSize: 12, color: key === "todo" ? "var(--red)" : "var(--text3)", minHeight: 16 }}>{note}</span>
           </button>
         ))}
       </div>
@@ -131,6 +136,7 @@ export function EstimatorDashboard({ view, setView, jobs, wsVehicles, loading, i
       )}
 
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        {view === "todo" && <QueueList rows={d.todo} profile={profile} wsVehicles={wsVehicles} onOpenJob={onOpenJob} empty={tk(loading && !jobs.length ? "edLoading" : "qNone")} />}
         {view === "open" && (shown.length ? shown.map((j) => jobRow(j, stageText(j), stay(j))) : empty("edNoOpen"))}
 
         {view === "unpaid" && (d.unpaid.length ? d.unpaid.map((c) => (

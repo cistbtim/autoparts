@@ -3,6 +3,7 @@ import { ImgLightbox, MHead, Overlay } from "../shared.jsx";
 import { api } from "../../lib/api.js";
 import { tk } from "../../lib/i18n.js";
 import { lastUpdates, openJobs } from "../../lib/jobActivity.js";
+import { overdueDays, stageLimit } from "../../lib/jobQueue.js";
 import { JOB_MSG_TABLE } from "../../lib/jobMessages.js";
 import { STAGES, stageDef, stageLabelKey, stageOf } from "../../lib/jobStages.js";
 import { CarThumb } from "./CarThumb.jsx";
@@ -34,7 +35,7 @@ export function OwnerToday({ wsId, isOwner, jobs, invoices, quotes, requests, su
     const ws = `workshop_id=eq.${encodeURIComponent(wsId)}`;
     const get = (table, query) => api.getFirst(table, `${ws}&${query}`, 1000).catch(() => null);
     const [messages, entries, log, payments] = await Promise.all([
-      get(JOB_MSG_TABLE, "select=job_id,created_at&order=created_at.desc"),
+      get(JOB_MSG_TABLE, "select=job_id,created_at,from_role&order=created_at.desc"),
       get("ws_time_entries", "select=job_id,started_at,ended_at&order=started_at.desc"),
       get("ws_job_stage_log", "left_at=is.null&backfilled=is.true&select=job_id,backfilled"),
       isOwner ? get("ws_invoice_payment_log", `paid_on=eq.${today}&select=amount`) : null,
@@ -121,7 +122,7 @@ export function OwnerToday({ wsId, isOwner, jobs, invoices, quotes, requests, su
             <b style={{ fontSize: 13, color: "var(--red)", whiteSpace: "nowrap" }}>{tk("odIdle").replace("{n}", Math.floor(idle / DAY))}</b>
           </span>
           <span style={{ display: "block", fontSize: 12, color: "var(--text2)", overflowWrap: "anywhere" }}>{[job.customer_name, [job.vehicle_make, job.vehicle_model].filter(Boolean).join(" ")].filter(Boolean).join(" · ")}</span>
-          <span style={{ display: "block", fontSize: 12, marginTop: 2, overflowWrap: "anywhere" }}><b>{tk(stageLabelKey(st, full))}</b> · {tk("odWaitsFor").replace("{who}", who)}</span>
+          <span style={{ display: "block", fontSize: 12, marginTop: 2, overflowWrap: "anywhere" }}><b>{tk(stageLabelKey(st, full))}</b> · {tk("odWaitsFor").replace("{who}", who)}{full && overdueDays(job, profile, now) > 0 && <b style={{ color: "var(--red)" }}> · ⏰ {tk("qOver").replace("{n}", stageLimit(profile, st))}</b>}</span>
         </button>
       </div>
     );

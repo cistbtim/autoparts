@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Overlay, MHead, FL } from "../shared.jsx";
 import { api } from "../../lib/api.js";
-import { JOB_MSG_TABLE as TABLE, isForMe, sendJobMessage } from "../../lib/jobMessages.js";
+import { tk } from "../../lib/i18n.js";
+import { JOB_MSG_TABLE as TABLE, isAuto, isForMe, messageText, sendJobMessage } from "../../lib/jobMessages.js";
+import { stageLabelKey } from "../../lib/jobStages.js";
 import { SetupNotice } from "./wsSetup.jsx";
 import { isDbError, isMissingTable } from "./wsUtil.js";
 
@@ -10,17 +12,11 @@ const POLL_MS = 60000;
 // Who a message can be sent to. These are jobs in the workshop, not separate logins:
 // the owner and manager logins also see what is meant for reception and the parts buyer.
 const TARGETS = [
-  ["reception",  "🛎️ Reception"],
-  ["parts",      "🔩 Parts buyer"],
-  ["owner",      "👑 Owner"],
-  ["controller", "📋 Job controller"],
-  ["mechanic",   "🔧 Mechanics"],
-  ["all",        "👥 Everyone"],
-  ["memo",       "📝 Memo only (notify nobody)"],
+  ["reception", "🛎️"], ["estimator", "🧮"], ["parts", "🔩"], ["owner", "👑"], ["controller", "📋"], ["mechanic", "🔧"], ["all", "👥"], ["memo", "📝"],
 ];
-const targetLabel = (k) => TARGETS.find(([id]) => id === k)?.[1] || k;
+const targetLabel = (k) => { const x = TARGETS.find(([id]) => id === k); return x ? `${x[1]} ${tk(`cdTo_${k}`)}` : k; };
 const ROLE_LABEL = { main: "Owner", manager: "Manager", estimator: "Estimator", controller: "Job controller", mechanic: "Mechanic" };
-const REPLY_TO = { main: "owner", manager: "reception", estimator: "reception", controller: "controller", mechanic: "mechanic" };
+const REPLY_TO = { main: "owner", manager: "reception", estimator: "estimator", controller: "controller", mechanic: "mechanic" };
 
 const when = (ts) => new Date(ts).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
@@ -60,30 +56,40 @@ export function MessageRow({ m, me, job, onOpenJob, onReply, onChanged }) {
   return (
     <div style={{ padding: "10px 12px", border: "1px solid var(--border)", borderRadius: 8, marginBottom: 8, background: m.done_at ? "var(--surface2)" : "var(--surface)", opacity: m.done_at ? 0.7 : 1 }}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", fontSize: 11, color: "var(--text3)", marginBottom: 4 }}>
-        <span><b style={{ color: "var(--text2)" }}>{m.from_name}</b> ({ROLE_LABEL[m.from_role] || m.from_role}) → {targetLabel(m.to_role)}</span>
+        <span>{isAuto(m) ? <b style={{ color: "var(--text2)" }}>🔔 {tk("jmAuto")}</b> : <><b style={{ color: "var(--text2)" }}>{m.from_name}</b> ({ROLE_LABEL[m.from_role] || m.from_role})</>} → {targetLabel(m.to_role)}</span>
         <span>{when(m.created_at)}</span>
       </div>
       {onOpenJob && (
         <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 3 }}>🚗 {job ? [job.vehicle_reg, job.customer_name].filter(Boolean).join(" · ") : m.job_id}</div>
       )}
-      <div style={{ fontSize: 14, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{m.body}</div>
+      <div style={{ fontSize: 14, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{messageText(m)}</div>
       <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", marginTop: 8 }}>
         <button className="btn btn-ghost btn-xs" disabled={busy} onClick={toggle}>{m.done_at ? "↩ Reopen" : "✓ Done"}</button>
-        {onReply && <button className="btn btn-ghost btn-xs" onClick={() => onReply(REPLY_TO[m.from_role] || "all")}>↪ Reply</button>}
+        {onReply && !isAuto(m) && <button className="btn btn-ghost btn-xs" onClick={() => onReply(REPLY_TO[m.from_role] || "all")}>↪ Reply</button>}
         {onOpenJob && job && <button className="btn btn-primary btn-xs" onClick={() => onOpenJob(job)}>Open job</button>}
-        {m.done_at && <span style={{ fontSize: 11, color: "var(--text3)" }}>Done by {m.done_by || "—"}, {when(m.done_at)}</span>}
+        {m.done_at && <span style={{ fontSize: 11, color: "var(--text3)" }}>{isAuto(m) && m.done_by === "Automatic" ? tk("jmAutoDone") : `Done by ${m.done_by || "—"}`}, {when(m.done_at)}</span>}
       </div>
     </div>
   );
 }
 
 // Tile on the job screen: messages about this one car.
-export function JobMessagesCard({ job, wsId, me }) {
+export function JobMessagesCard({ job, wsId, me, full = false }) {
   const { rows, missing, failed, reload } = useMessages(job?.id ? `job_id=eq.${encodeURIComponent(job.id)}&order=created_at.desc` : "");
   const [open, setOpen] = useState(false);
   const [to, setTo] = useState("reception");
   const [body, setBody] = useState("");
   const [sending, setSending] = useState(false);
+  const [log, setLog] = useState([]); // stage changes, shown between the messages
+  const jobId = job?.id, stage = job?.stage;
+  useEffect(() => {
+    if (!open || !jobId || !stage) return undefined;
+    let live = true;
+    api.fresh("ws_job_stage_log", `job_id=eq.${encodeURIComponent(jobId)}&order=entered_at.desc`).then((r) => { if (live && Array.isArray(r)) setLog(r); }).catch(() => {});
+    return () => { live = false; };
+  }, [open, jobId, stage]);
+  const timeline = useMemo(() => [...rows.map((m) => ({ m, at: m.created_at })), ...log.filter((r) => !r.backfilled).map((r) => ({ r, at: r.entered_at }))]
+    .sort((a, b) => new Date(b.at) - new Date(a.at)), [rows, log]);
   if (!job || !me) return null;
   const openCount = rows.filter((m) => !m.done_at && m.to_role !== "memo").length;
 
@@ -100,14 +106,14 @@ export function JobMessagesCard({ job, wsId, me }) {
 
   return (
     <>
-      <button onClick={() => setOpen(true)}
+      <button onClick={() => { setOpen(true); reload(); }}
         style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", padding: "14px 18px", borderRadius: 14, cursor: "pointer", textAlign: "left", WebkitTapHighlightColor: "transparent",
           border: `1px ${openCount ? "solid" : "dashed"} rgba(37,99,235,.45)`, background: "rgba(37,99,235,.07)", color: "var(--text)" }}>
         <span style={{ fontSize: 26, lineHeight: 1 }}>💬</span>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 13, fontWeight: 800, color: "var(--blue)", marginBottom: 2 }}>Job messages{openCount ? ` (${openCount} open)` : ""}</div>
           <div style={{ fontSize: 12, color: "var(--text3)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {missing ? "One-time setup needed" : rows[0] ? `${rows[0].from_name}: ${rows[0].body}` : "Message reception, the parts buyer or the owner about this car"}
+            {missing ? "One-time setup needed" : rows[0] ? `${isAuto(rows[0]) ? `🔔 ${tk("jmAuto")}` : rows[0].from_name}: ${messageText(rows[0])}` : "Message reception, the parts buyer or the owner about this car"}
           </div>
         </div>
         <span style={{ fontSize: 20, color: "var(--blue)" }}>›</span>
@@ -119,13 +125,18 @@ export function JobMessagesCard({ job, wsId, me }) {
             <>
               <FL label="Send to" />
               <select className="inp" value={to} onChange={(e) => setTo(e.target.value)} style={{ marginBottom: 8 }}>
-                {TARGETS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                {TARGETS.map(([k]) => <option key={k} value={k}>{targetLabel(k)}</option>)}
               </select>
               <textarea className="inp" rows={3} value={body} onChange={(e) => setBody(e.target.value)} placeholder="e.g. Brake discs are worn, please get a price" />
               <button className="btn btn-primary" style={{ width: "100%", margin: "8px 0 16px" }} disabled={sending || !body.trim()} onClick={send}>{sending ? "Sending…" : "Send message"}</button>
               {failed && <p style={{ color: "var(--red)", fontSize: 12, marginBottom: 8 }}>Could not load the latest messages. Check the connection.</p>}
-              {rows.length === 0 && !failed && <p style={{ textAlign: "center", color: "var(--text3)", fontSize: 13 }}>No messages yet.</p>}
-              {rows.map((m) => <MessageRow key={m.id} m={m} me={me} onReply={setTo} onChanged={reload} />)}
+              {timeline.length === 0 && !failed && <p style={{ textAlign: "center", color: "var(--text3)", fontSize: 13 }}>No messages yet.</p>}
+              {timeline.map(({ m, r }) => (m
+                ? <MessageRow key={m.id} m={m} me={me} onReply={setTo} onChanged={reload} />
+                : <div key={`s${r.id}`} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12, color: "var(--text2)", padding: "4px 12px 12px" }}>
+                    <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>➡️ <b>{tk(stageLabelKey(r.stage, full))}</b>{r.entered_by ? ` · ${r.entered_by === "Automatic" ? tk("jmAuto") : r.entered_by}` : ""}</span>
+                    <span style={{ color: "var(--text3)", whiteSpace: "nowrap" }}>{when(r.entered_at)}</span>
+                  </div>))}
             </>
           )}
         </Overlay>
@@ -164,12 +175,12 @@ export function JobControlStrip({ wsId, jobs = [], me, today, onOpenJob }) {
   return (
     <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10, padding: "10px 12px", marginBottom: 14 }}>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-        {pill("msgs", "💬 Messages for you", mine.length)}
+        {pill("msgs", `💬 ${tk("cdMsgs")}`, mine.length)}
         {lists.map(([k, label, list]) => pill(k, label, list.length))}
       </div>
       {open === "msgs" && (
         <div style={{ marginTop: 10, maxHeight: 360, overflowY: "auto" }}>
-          {mine.length === 0 && <p style={{ fontSize: 13, color: "var(--text3)" }}>No open messages for you.</p>}
+          {mine.length === 0 && <p style={{ fontSize: 13, color: "var(--text3)" }}>{tk("cdNoMsgs")}</p>}
           {mine.map((m) => <MessageRow key={m.id} m={m} me={me} job={jobs.find((j) => j.id === m.job_id)} onOpenJob={onOpenJob} onChanged={reload} />)}
         </div>
       )}

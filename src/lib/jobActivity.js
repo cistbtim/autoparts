@@ -16,7 +16,7 @@ const dayMs = (d) => ms(d ? `${String(d).slice(0, 10)}T00:00:00` : 0);
 export function lastUpdates({ jobs = [], messages = [], entries = [], backfilled = [], quotes = [], requests = [], supplierQuotes = [], replies = [] }) {
   const last = new Map(), old = new Set(backfilled), jobOfRequest = new Map(requests.map((r) => [r.id, r.job_id]));
   const touch = (id, ...times) => { const t = Math.max(...times.map(ms)); if (id && t > (last.get(id) || 0)) last.set(id, t); };
-  messages.forEach((m) => touch(m.job_id, m.created_at));
+  messages.forEach((m) => { if (m.from_role !== "system") touch(m.job_id, m.created_at); }); // an automatic notice is not work on the car
   entries.forEach((e) => touch(e.job_id, e.started_at, e.ended_at));
   quotes.forEach((q) => touch(q.job_id, q.created_at, q.confirmed_at));
   requests.forEach((r) => touch(r.job_id, r.sent_at));

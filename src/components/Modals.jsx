@@ -5,6 +5,7 @@ import { createWorker } from "tesseract.js";
 import { api, SUPABASE_URL, SUPABASE_KEY, uploadToStorage } from "../lib/api.js";
 import { C, curSym, getSettings, updateSettings } from "../lib/settings.js";
 import { T, tSt, registerLang, tk } from "../lib/i18n.js";
+import { FlowSettings } from "./ws/FlowSettings.jsx";
 import { nameWithTags, fmtAmt, fmtDT, fmtD, makeId, today, toImgUrl, toFullUrl, toLogoUrl, detectGeoLocation, getGpsPoint,waLink, mailLink, openPartLabelsWindow, openShelfLabelWindow, nemigaVinUrl, isChineseVin, CHINACARMART_URL, workshopRegUrl } from "../lib/helpers.js";
 import { PartQuoteHistory, PartRfqGenerator } from "./PartNoTools.jsx";
 import { normPartNo } from "../lib/partNo.js";
@@ -269,6 +270,7 @@ export function WorkshopProfilePage({profile,onSave,wsRole="main",wsId,branches=
             <div style={{fontSize:12,color:"var(--text3)",marginTop:6}}>{tk("wfNote")}</div>
           </div>
         )}
+        {wsRole==="main"&&f.workflow_mode==="full"&&"pay_lock" in (profile||{})&&<FlowSettings f={f} set={s}/>}
         {/* Logo */}
         <div>
           <FL label="Workshop Logo"/>

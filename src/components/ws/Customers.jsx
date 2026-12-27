@@ -2,10 +2,11 @@ import { useState, useEffect, useRef } from "react";
 import { api } from "../../lib/api.js";
 import { getSettings, curSym } from "../../lib/settings.js";
 import { makeId, waLink } from "../../lib/helpers.js";
+import { tk } from "../../lib/i18n.js";
 import { Overlay, MHead, FL, FG, FD, DriveImg, LicenceDocsChecklist, RenewalDocsModal, SERVICE_TYPES, isChangeOwnership } from "../shared.jsx";
 import { VehiclePhotoUploader } from "../RfqVehicles.jsx";
 
-export function WsCustomersPage({wsCustomers=[],wsVehicles=[],jobs=[],onSaveCustomer,onDeleteCustomer,onSaveVehicle,onDeleteVehicle,onOpenJob,t,wsLocked=false}) {
+export function WsCustomersPage({wsCustomers=[],wsVehicles=[],jobs=[],onSaveCustomer,onDeleteCustomer,onSaveVehicle,onDeleteVehicle,onOpenJob,t,wsLocked=false,canPayLater=false}) {
   const [view,setView]=useState("list"); // list | customer
   const [activeCust,setActiveCust]=useState(null);
   const [editCust,setEditCust]=useState(null);
@@ -238,7 +239,7 @@ export function WsCustomersPage({wsCustomers=[],wsVehicles=[],jobs=[],onSaveCust
       {editCust&&(
         <Overlay onClose={()=>setEditCust(null)} wide>
           <MHead title={editCust.id?"✏️ "+t.wsEditCustomer:"👤 "+t.wsNewCustomer} onClose={()=>setEditCust(null)}/>
-          <WsCustomerForm data={editCust}
+          <WsCustomerForm canPayLater={canPayLater} data={editCust}
             onSave={async(d)=>{ await onSaveCustomer(d); setEditCust(null); if(activeCust&&activeCust.id===d.id) setActiveCust({...activeCust,...d}); }}
             onClose={()=>setEditCust(null)} t={t}/>
         </Overlay>
@@ -299,7 +300,7 @@ export function WsCustomersPage({wsCustomers=[],wsVehicles=[],jobs=[],onSaveCust
       {editCust&&(
         <Overlay onClose={()=>setEditCust(null)} wide>
           <MHead title={editCust.id?"✏️ "+t.wsEditCustomer:"👤 "+t.wsNewCustomer} onClose={()=>setEditCust(null)}/>
-          <WsCustomerForm data={editCust}
+          <WsCustomerForm canPayLater={canPayLater} data={editCust}
             onSave={async(d)=>{ await onSaveCustomer(d); setEditCust(null); if(activeCust&&activeCust.id===d.id) setActiveCust({...activeCust,...d}); }}
             onClose={()=>setEditCust(null)} t={t}/>
         </Overlay>
@@ -319,8 +320,8 @@ export function WsCustomersPage({wsCustomers=[],wsVehicles=[],jobs=[],onSaveCust
   );
 }
 
-export function WsCustomerForm({data,onSave,onClose,t}) {
-  const [f,setF]=useState({id:data.id||null,name:data.name||"",phone:data.phone||"",email:data.email||"",id_number:data.id_number||"",notes:data.notes||""});
+export function WsCustomerForm({data,onSave,onClose,t,canPayLater=false}) {
+  const [f,setF]=useState({id:data.id||null,name:data.name||"",phone:data.phone||"",email:data.email||"",id_number:data.id_number||"",notes:data.notes||"",...(canPayLater?{pay_later:!!data.pay_later}:{})});
   const s=(k,v)=>setF(p=>({...p,[k]:v}));
   return (
     <div>
@@ -333,6 +334,10 @@ export function WsCustomerForm({data,onSave,onClose,t}) {
         <div><FL label="ID / Reg No."/><input className="inp" value={f.id_number} onChange={e=>s("id_number",e.target.value)}/></div>
       </FG>
       <FD><FL label={t.notes||"Notes"}/><textarea className="inp" value={f.notes} onChange={e=>s("notes",e.target.value)} style={{minHeight:50}}/></FD>
+      {canPayLater&&<label style={{display:"flex",alignItems:"flex-start",gap:10,marginTop:14,cursor:"pointer"}}>
+        <input type="checkbox" checked={f.pay_later} onChange={e=>s("pay_later",e.target.checked)} style={{width:20,height:20,flexShrink:0}}/>
+        <span><b style={{fontSize:14}}>{tk("plLater")}</b><span style={{display:"block",fontSize:12,color:"var(--text2)",marginTop:2}}>{tk("plLaterHint")}</span></span>
+      </label>}
       <div style={{display:"flex",gap:10,marginTop:18}}>
         <button className="btn btn-ghost" style={{flex:1}} onClick={onClose}>{t.cancel}</button>
         <button className="btn btn-primary" style={{flex:2}} onClick={()=>{if(!f.name.trim()){alert("Name required");return;}onSave(f);}}>💾 {t.save}</button>

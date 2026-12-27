@@ -5,6 +5,7 @@ import { api } from "../../lib/api.js";
 import { fmtAmt, makeId } from "../../lib/helpers.js";
 import { defaultKind, hasStages, stageOf } from "../../lib/jobStages.js";
 import { tk } from "../../lib/i18n.js";
+import { isPayLock, payLockText } from "../../lib/payLock.js";
 import { SetupNotice } from "./wsSetup.jsx";
 import { WorkKind } from "./WorkKind.jsx";
 import { fmtDur, isDbError, isMissingTable, jobFinancials } from "./wsUtil.js";
@@ -49,7 +50,7 @@ const NAME_KEY = "ws_mech_name";
 const savedName = () => { try { return localStorage.getItem(NAME_KEY) || ""; } catch { return ""; } };
 
 // ── Card + pop-up on the job screen: timer, time log, and (for managers) profit ──
-export function JobTimeProfitCard({ job, items, wsId, wsRole, userName, wsLocked, full = false, onMoveStage }) {
+export function JobTimeProfitCard({ job, items, wsId, wsRole, userName, wsLocked, full = false, pay = null, onMoveStage }) {
   const { entries, missing, reload } = useTimeEntries(wsId, job?.id);
   const { pays, payMissing, reloadPays } = useLabourPay(wsId, job?.id);
   const [payEdit, setPayEdit] = useState({});   // labour item id -> { mechanic, pay } being edited
@@ -60,6 +61,7 @@ export function JobTimeProfitCard({ job, items, wsId, wsRole, userName, wsLocked
   const [pickedKind, setKind] = useState(null); // null = follow the stage the job is in
   const kind = pickedKind || defaultKind(full && hasStages(job), stageOf(job));
   const kindField = hasStages(job) ? { kind } : {};
+  const blocked = !!pay?.locked && kind === "repair"; // a check may always start
   const [mh, setMh] = useState("0");
   const [mm, setMm] = useState("30");
   const [busy, setBusy] = useState(false);
@@ -118,6 +120,7 @@ export function JobTimeProfitCard({ job, items, wsId, wsRole, userName, wsLocked
     setBusy(true); setErr("");
     const res = await api.insert("ws_time_entries", { id: makeId("TE"), workshop_id: String(wsId), job_id: job.id, mechanic_name: name.trim(), started_at: new Date().toISOString(), ...kindField }).catch(e => ({ message: e.message }));
     setBusy(false);
+    if (isPayLock(res)) { setErr(tk("plBlocked")); return; }
     if (isDbError(res)) { fail(res); return; }
     reload();
     onMoveStage?.(job.id, kind === "check" ? "checking" : "repair", true);
@@ -181,9 +184,10 @@ export function JobTimeProfitCard({ job, items, wsId, wsRole, userName, wsLocked
           <span style={lbl}>Mechanic</span>
           <input className="inp" value={name} onChange={e => rememberName(e.target.value)} placeholder="Name" style={{ marginBottom: 10, fontSize: 16, fontWeight: 600 }}/>
           {full && hasStages(job) && !mine && !wsLocked && <WorkKind value={kind} onChange={setKind} />}
+          {blocked && !mine && !wsLocked && <div style={{ fontSize: 14, fontWeight: 700, padding: "10px 12px", borderRadius: 8, background: "rgba(251,191,36,.16)", marginBottom: 10 }}>{payLockText(pay)} {tk("plCheckOk")}</div>}
           {!wsLocked && (mine
             ? <button className="btn" disabled={busy} onClick={() => stop(mine)} style={{ width: "100%", height: 54, fontSize: 17, fontWeight: 800, background: "linear-gradient(135deg,#dc2626,#ef4444)", color: "#fff", border: "none", borderRadius: 14 }}>⏹ Stop timer</button>
-            : <button className="btn" disabled={busy || missing} onClick={start} style={{ width: "100%", height: 54, fontSize: 17, fontWeight: 800, background: "linear-gradient(135deg,#059669,#10b981)", color: "#fff", border: "none", borderRadius: 14 }}>▶ Start timer</button>)}
+            : <button className="btn" disabled={busy || missing || blocked} onClick={start} style={{ width: "100%", height: 54, fontSize: 17, fontWeight: 800, background: "linear-gradient(135deg,#059669,#10b981)", color: "#fff", border: "none", borderRadius: 14 }}>▶ Start timer</button>)}
           {err && <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: 10, background: "rgba(248,113,113,.12)", color: "var(--red)", fontSize: 13, fontWeight: 600 }}>{err}</div>}
 
           {/* log */}

@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { api, tolerantWrite, setDemoMode, SUPABASE_URL, SUPABASE_KEY } from "./lib/api.js";
 import { getSettings, updateSettings, loadSettings, C, curSym } from "./lib/settings.js";
 import { T, registerLang, getLangs, setCurrentLang, tSt, ts, tk } from "./lib/i18n.js";
+import { takeWantedJob, turnOff } from "./lib/push.js";
 import { agreedSince, canAutoMove, hasStages, isFullFlow, quotingMore, stageDef, stageOf } from "./lib/jobStages.js";
 import { isPayLock } from "./lib/payLock.js";
 import { roundInvoice, settleInvoices } from "./lib/invoiceMoney.js";
@@ -146,7 +147,7 @@ export default function App() {
   });
   const [sessionExpiredMsg,setSessionExpiredMsg] = useState("");
   const handleLogin=(u,opts={})=>{api.cacheClearAll();setUser(u);setSessionExpiredMsg("");try{localStorage.setItem("ap_user",JSON.stringify(u));localStorage.setItem("ap_login_date",_today());if(opts.coworkMode)localStorage.setItem("ap_cowork_mode","1");else localStorage.removeItem("ap_cowork_mode");_touchActivity();}catch{}};
-  const handleLogout=()=>{try{sessionStorage.removeItem("ws_ads_hidden");}catch{}setUser(null);localStorage.removeItem("ap_user");localStorage.removeItem("ap_login_date");localStorage.removeItem("ap_last_activity");localStorage.removeItem("ap_cowork_mode");db.parts.clear().catch(()=>{});db.workshopJobs.clear().catch(()=>{});db.workshopJobItems.clear().catch(()=>{});};
+  const handleLogout=()=>{turnOff().catch(()=>{});try{sessionStorage.removeItem("ws_ads_hidden");}catch{}setUser(null);localStorage.removeItem("ap_user");localStorage.removeItem("ap_login_date");localStorage.removeItem("ap_last_activity");localStorage.removeItem("ap_cowork_mode");db.parts.clear().catch(()=>{});db.workshopJobs.clear().catch(()=>{});db.workshopJobItems.clear().catch(()=>{});};
   const [settingsLoaded,setSettingsLoaded] = useState(false);
   const [availLangs,setAvailLangs] = useState(getLangs());
   useEffect(()=>{ document.documentElement.setAttribute("data-theme","light"); localStorage.removeItem("ap_theme"); },[]);
@@ -1440,6 +1441,19 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
   // (status, item/quote/invoice badges). Deliberately skips the other ~18 workshop tables that
   // refreshWorkshopData covers, so polling every 30s doesn't reintroduce the full-refetch cost.
   const refreshJobsBoard=useCallback(()=>refreshTables("workshop_jobs","workshop_job_items","workshop_quotes","workshop_invoices"),[refreshTables]);
+  // A tapped phone notice (lib/push.js): open that job, with fresh data
+  useEffect(()=>{
+    if(role!=="workshop") return undefined;
+    const go=async()=>{
+      const job=takeWantedJob(); if(!job) return;
+      await refreshJobsBoard();
+      if(document.querySelector(".overlay")&&!window.confirm(tk("pnLeave"))) return;
+      setJobToOpen(job); setTab(p=>WS_TAB_IDS.includes(p)?p:"workshop");
+    };
+    go();
+    window.addEventListener("ws-open-job",go);
+    return ()=>window.removeEventListener("ws-open-job",go);
+  },[role,refreshJobsBoard]);
   const refreshEstimatorDash=useCallback(()=>refreshTables("workshop_jobs","workshop_invoices","workshop_quotes","ws_supplier_requests","ws_supplier_quotes","ws_sq_replies","ws_purchase_orders"),[refreshTables]);
 
   const refreshLoginLogs=useCallback(async()=>{
@@ -9381,6 +9395,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
             wsController={wsController}
             wsEstimator={wsEstimator}
             onMoveStage={moveJobStage} onDeclineJob={declineJob}
+            loginName={user.wsUsername||user.username||""}
             wsMe={{name:user.name||user.wsUsername||user.username||"Staff",role:wsSubRole,key:(user.wsUsername?`sub:${user.wsUsername}`:`${role==="admin"?"admin":"main"}:${user.username||user.id}`).toLowerCase()}}
             wsId={wsId}
             role={role}

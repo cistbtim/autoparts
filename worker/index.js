@@ -1,3 +1,5 @@
+import { handlePush, pushRun } from "./push.js";
+
 // AI damage-check endpoint for the Workshop photo lightbox.
 // Fetches a job photo's Google Drive URL server-side, sends it to Cloudflare
 // Workers AI (native binding — no external API key, no per-call billing
@@ -44,7 +46,12 @@ export default {
     if (url.pathname === "/api/photo-proxy" && request.method === "GET") {
       return handlePhotoProxy(url);
     }
+    if (url.pathname.startsWith("/api/push/")) return handlePush(request, env, url.pathname);
     return json({ ok: false, error: "Not found" }, 404);
+  },
+  // Every minute (wrangler.jsonc): send the phone notices that are due
+  async scheduled(_event, env, ctx) {
+    ctx.waitUntil(pushRun(env, { url: SUPABASE_URL, key: SUPABASE_KEY }));
   },
 };
 

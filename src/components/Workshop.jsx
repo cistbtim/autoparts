@@ -891,7 +891,7 @@ Thank you!`):null;
           )}
         </div>
         <div className="ws-head-side" style={{display:"flex",flexDirection:"column",alignItems:"flex-end",gap:8}}>
-          {role==="workshop"&&wsId&&loginName&&<PushButton wsId={wsId} username={loginName} name={wsMe?.name||loginName} lang={lang}/>}
+          {role==="workshop"&&wsId&&loginName&&<PushButton wsId={wsId} username={loginName} name={wsMe?.name||loginName} lang={lang} hours={wsProfile?.push_hours}/>}
           {isBoss&&(
             wsTab==="report"&&onGoToJobs
               ? null /* the same button stands below the two cards at the top of the report */

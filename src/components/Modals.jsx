@@ -1,5 +1,6 @@
 ﻿import { FeeSetting } from "./ws/CheckFee.jsx";
 import { ReportTimesSetting } from "./ws/DayWeekReport.jsx";
+import { PushHoursSetting } from "./ws/PushSetup.jsx";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { removeBackground } from "@imgly/background-removal";
@@ -274,6 +275,7 @@ export function WorkshopProfilePage({profile,onSave,wsRole="main",wsId,branches=
         {wsRole==="main"&&f.workflow_mode==="full"&&"pay_lock" in (profile||{})&&<FlowSettings f={f} set={s}/>}
         {wsRole==="main"&&"check_fee" in (profile||{})&&<FeeSetting value={f.check_fee} onChange={v=>s("check_fee",v)}/>}
         {wsRole==="main"&&"report_times" in (profile||{})&&<ReportTimesSetting value={f.report_times} onChange={v=>s("report_times",v)}/>}
+        {wsRole==="main"&&"push_hours" in (profile||{})&&<PushHoursSetting value={f.push_hours} onChange={v=>s("push_hours",v)} full={f.workflow_mode==="full"}/>}
         {/* Logo */}
         <div>
           <FL label="Workshop Logo"/>

@@ -1,13 +1,37 @@
 import { useEffect, useState } from "react";
-import { MHead, Overlay } from "../shared.jsx";
+import { FL, MHead, Overlay } from "../shared.jsx";
 import { tk } from "../../lib/i18n.js";
 import { canInstall, canPush, install, isInstalled, isIos, pushKey, pushState, sendTest, turnOff, turnOn } from "../../lib/push.js";
 
 const Steps = ({ keys }) => <ol style={{ margin: "0 0 12px", paddingLeft: 20, display: "grid", gap: 8, fontSize: 14 }}>{keys.map((k) => <li key={k}>{tk(k)}</li>)}</ol>;
 const line = { fontSize: 14, marginBottom: 12 };
 
+// When notices may come (workshop_profiles.push_hours). The defaults are the same as in docs/ws_phase5.sql.
+const pushHours = (v) => ({ from: "07:00", to: "18:00", sunday: false, ...(v || {}) });
+const HOURS = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, "0")}:00`);
+
+// Owner setting. The end can only be later than the start: with the two swapped no notice would ever come.
+export function PushHoursSetting({ value, onChange, full }) {
+  const v = pushHours(value), lab = { display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: "var(--text2)" };
+  const pick = (k, list) => <select className="inp" style={{ width: "auto", minWidth: 100 }} value={v[k]} onChange={(e) => { const n = { ...v, [k]: e.target.value }; if (n.to <= n.from) n.to = HOURS[HOURS.indexOf(n.from) + 1]; onChange(n); }}>{list.map((h) => <option key={h}>{h}</option>)}</select>;
+  return (
+    <div>
+      <FL label={tk("phTitle")} />
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "flex-end" }}>
+        <label style={lab}>{tk("phFrom")}{pick("from", HOURS.slice(0, -1))}</label>
+        <label style={lab}>{tk("phTo")}{pick("to", HOURS.filter((h) => h > v.from))}</label>
+        <label style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 40, fontSize: 14, cursor: "pointer" }}>
+          <input type="checkbox" checked={!!v.sunday} onChange={(e) => onChange({ ...v, sunday: e.target.checked })} style={{ width: 20, height: 20 }} />{tk("phSunday")}
+        </label>
+      </div>
+      <div style={{ fontSize: 12, color: "var(--text2)", marginTop: 4 }}>{tk("phHint")}{full && ` ${tk("phLate")}`}</div>
+    </div>
+  );
+}
+
 // Button on every workshop page: get a notice on this phone when it is your turn. Not shown where the server is not set up for it.
-export function PushButton({ wsId, username, name, lang }) {
+export function PushButton({ wsId, username, name, lang, hours }) {
+  const h = pushHours(hours);
   const [key, setKey] = useState(null);
   const [state, setState] = useState(null); // on | off | denied
   const [open, setOpen] = useState(false);
@@ -57,7 +81,7 @@ export function PushButton({ wsId, username, name, lang }) {
                 ) : <button type="button" className="btn btn-primary" style={{ width: "100%", marginBottom: 12 }} disabled={busy} onClick={() => run(async () => setState(await turnOn({ wsId, username, name }, key, lang)))}>🔔 {tk("pnTurnOnHere")}</button>}
           {installable && !isInstalled() && <button type="button" className="btn btn-ghost" style={{ width: "100%", marginBottom: 12 }} onClick={async () => { setInstallable(false); await install(); }}>📲 {tk("pnInstall")}</button>}
           {note && <p role="status" style={{ ...line, fontWeight: 600 }}>{note}</p>}
-          <p style={{ fontSize: 12, color: "var(--text2)" }}>{tk("pnHint")}</p>
+          <p style={{ fontSize: 12, color: "var(--text2)" }}>{tk("pnTimes").replace("{days}", tk(h.sunday ? "phDaily" : "phMonSat")).replace("{from}", h.from).replace("{to}", h.to)} {tk("pnRules")}</p>
         </Overlay>
       )}
     </>

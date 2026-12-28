@@ -3,7 +3,8 @@ import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { api, tolerantWrite, setDemoMode, SUPABASE_URL, SUPABASE_KEY } from "./lib/api.js";
 import { getSettings, updateSettings, loadSettings, C, curSym } from "./lib/settings.js";
 import { T, registerLang, getLangs, setCurrentLang, tSt, ts, tk } from "./lib/i18n.js";
-import { takeWantedJob, turnOff } from "./lib/push.js";
+import { takeNotice, turnOff, wantedNotice } from "./lib/push.js";
+import { openReadyReport } from "./lib/reportReady.js";
 import { agreedSince, canAutoMove, hasStages, isFullFlow, quotingMore, stageDef, stageOf } from "./lib/jobStages.js";
 import { isPayLock } from "./lib/payLock.js";
 import { roundInvoice, settleInvoices } from "./lib/invoiceMoney.js";
@@ -1462,19 +1463,24 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
     else if(table==="workshop_invoices") put(setWorkshopInvoices,"invoice_date",settleInvoices(rows));
     return true;
   });
-  // A tapped phone notice (lib/push.js): open that job, with fresh data
+  // A tapped phone notice (lib/push.js): open that job, the report or the start page, with fresh data
   useEffect(()=>{
     if(role!=="workshop") return undefined;
     const go=async()=>{
-      const job=takeWantedJob(); if(!job) return;
+      const kind=wantedNotice()?.page, report=kind==="day"||kind==="week";
+      if(report&&!workshopProfile.id) return; // which report is the newest depends on the times in the profile; this runs again once it is here
+      const w=takeNotice(); if(!w) return;
+      if(report&&wsRole!=="main") return; // somebody else signed in
       await refreshJobsBoard();
       if(document.querySelector(".overlay")&&!window.confirm(tk("pnLeave"))) return;
-      setJobToOpen(job); setTab(p=>WS_TAB_IDS.includes(p)?p:"workshop");
+      if(w.job){ setJobToOpen(w.job); setTab(p=>WS_TAB_IDS.includes(p)?p:"workshop"); }
+      else if(report){ setTab("wsreport"); openReadyReport(wsId,workshopProfile,kind); }
+      else setTab(initTab);
     };
     go();
-    window.addEventListener("ws-open-job",go);
-    return ()=>window.removeEventListener("ws-open-job",go);
-  },[role,refreshJobsBoard]);
+    window.addEventListener("ws-notice",go);
+    return ()=>window.removeEventListener("ws-notice",go);
+  },[role,refreshJobsBoard,workshopProfile,wsRole,wsId,initTab]);
   // liveOnly===true: only what live updates do not cover
   const refreshEstimatorDash=useCallback((liveOnly)=>refreshTables(...(liveOnly===true?[]:["workshop_jobs","workshop_invoices","workshop_quotes"]),"ws_supplier_requests","ws_supplier_quotes","ws_sq_replies","ws_purchase_orders"),[refreshTables]);
 

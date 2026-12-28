@@ -14,16 +14,17 @@ let installEvent = null;
 export const canInstall = () => !!installEvent;
 export async function install() { const e = installEvent; installEvent = null; if (e) { e.prompt(); await e.userChoice.catch(() => {}); } }
 
-// The job a tapped notice is about. Kept here, because the user may have to sign in first.
-let wantedJob = null;
-export const takeWantedJob = () => { const j = wantedJob; wantedJob = null; return j; };
-const want = (job) => { wantedJob = job; window.dispatchEvent(new Event("ws-open-job")); };
+// What a tapped notice is about: { job } or { page: "late" | "day" | "week" }. Kept here, because the user may have to sign in first.
+let wanted = null;
+export const wantedNotice = () => wanted;
+export const takeNotice = () => { const w = wanted; wanted = null; return w; };
+const want = (w) => { wanted = w; window.dispatchEvent(new Event("ws-notice")); };
 
 export function startPush() {
   window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvent = e; window.dispatchEvent(new Event("ws-can-install")); });
-  const url = new URL(window.location.href), job = url.searchParams.get("wsjob");
-  if (job) { wantedJob = job; url.searchParams.delete("wsjob"); window.history.replaceState(null, "", url); }
-  navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.type === "open-job" && e.data.job) want(e.data.job); });
+  const url = new URL(window.location.href), job = url.searchParams.get("wsjob"), page = url.searchParams.get("wspage");
+  if (job || page) { wanted = job ? { job } : { page }; url.searchParams.delete("wsjob"); url.searchParams.delete("wspage"); window.history.replaceState(null, "", url); }
+  navigator.serviceWorker?.addEventListener("message", (e) => { const d = e.data; if (d?.type === "open-job" && d.job) want({ job: d.job }); else if (d?.type === "open-page" && d.page) want({ page: d.page }); });
 }
 
 // The server's public key; null where there is no server for it (local copy, GitHub address) or it is not set up yet

@@ -161,6 +161,8 @@ export function ReportReady({ wsId, profile, today, onOpen }) {
   const [now, setNow] = useState(() => new Date());
   const [seen, setSeen] = useState(() => readSeen(wsId));
   useEffect(() => { const id = setInterval(() => setNow(new Date()), 60000); return () => clearInterval(id); }, []);
+  // Opened another way (a tapped phone notice): the line goes away too
+  useEffect(() => { const on = () => setSeen(readSeen(wsId)); window.addEventListener("ws-report", on); return () => window.removeEventListener("ws-report", on); }, [wsId]);
   if (!profile) return null;
   const ready = readyReports(reportTimes(profile), now);
   const put = (kind) => { const s = { ...readSeen(wsId), [kind]: ready[kind] }; saveSeen(wsId, s); setSeen(s); };

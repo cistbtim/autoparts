@@ -5,7 +5,7 @@
 const PUSH_HOSTS = ["fcm.googleapis.com", "android.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com"];
 const PUSH_HOST_ENDS = [".push.apple.com", ".notify.windows.com"];
 const PER_MINUTE = 10; // the free Cloudflare plan allows 10 ms of computing per run
-const KINDS = ["auto", "message"]; // phase 5B adds "late", "day" and "week"
+const KINDS = ["auto", "message", "late", "day", "week"]; // late = cars that waited too long; day, week = the owner's reports
 const TTL = 12 * 3600; // seconds a phone that is off can still get it
 const CONTACT = "https://velgenius.com";
 
@@ -19,21 +19,28 @@ const TEXT = {
     checked: "Inspection finished: get supplier prices", checked_no_parts: "Inspection finished, no parts needed: make the quotation", to_quote: "All supplier prices are in: make the quotation",
     agreed: "The customer agreed to the quotation", declined: "The customer declined the quotation", deposit: "A deposit was received", go: "The job can go ahead",
     parts_in: "The parts have arrived: start the repair", done: "The repair is finished", found_more: "More work was found: get prices and quote again", declined_fee: "The customer declined: invoice the inspection fee",
-    message: "New message from {name}", other: "Something is waiting for you", test: "Notices work on this phone.",
+    message: "New message from {name}", late: "{n} cars have waited too long", late1: "This car has waited too long", day: "Today's report is ready", week: "This week's report is ready",
+    other: "Something is waiting for you", test: "Notices work on this phone.",
   },
   zh: {
     checked: "检查完成，请向供应商询价", checked_no_parts: "检查完成，不用零件，请做报价", to_quote: "供应商已全部回价，请做报价",
     agreed: "客人已同意报价", declined: "客人不同意报价", deposit: "已收到定金", go: "可以开工",
     parts_in: "零件已到货，可以维修", done: "维修已完工", found_more: "维修中发现新问题，请询价并再报价", declined_fee: "客人不做，请开检查费发票",
-    message: "{name} 发来新留言", other: "有工单等你处理", test: "这台手机可以收到通知。",
+    message: "{name} 发来新留言", late: "有 {n} 台车停留太久", late1: "这台车停留太久", day: "今天的日报可以看了", week: "这周的周报可以看了",
+    other: "有工单等你处理", test: "这台手机可以收到通知。",
   },
 };
 
 // What the phone shows: the registration number and what to do. Never an amount or the words of a message.
 export function noticeOf(row) {
   const t = TEXT[row.lang] || TEXT.en;
-  const body = row.kind === "message" ? t.message.replace("{name}", () => row.detail || "?") : row.kind === "test" ? t.test : (row.kind === "auto" && t[row.detail]) || t.other;
-  return { title: row.reg ? `🚗 ${row.reg}` : "VelGenius", body, job: row.job_id || undefined, tag: row.job_id ? `job-${row.job_id}-${row.detail || ""}` : row.kind };
+  const { kind } = row;
+  // Several late cars, or a report: no single job to name, so a tap opens the page that lists them
+  const page = kind === "day" || kind === "week" || (kind === "late" && !row.job_id) ? kind : undefined;
+  const body = kind === "message" ? t.message.replace("{name}", () => row.detail || "?")
+    : kind === "late" ? (page ? t.late.replace("{n}", () => row.n) : t.late1)
+      : page || kind === "test" ? t[kind] : (kind === "auto" && t[row.detail]) || t.other;
+  return { title: row.reg && !page ? `🚗 ${row.reg}` : "VelGenius", body, page, job: row.job_id || undefined, tag: row.job_id ? `job-${row.job_id}-${row.detail || kind}` : kind };
 }
 
 export const allowedEndpoint = (endpoint) => {

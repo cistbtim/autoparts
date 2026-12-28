@@ -8,6 +8,7 @@ import { api, SUPABASE_URL, SUPABASE_KEY, uploadToStorage } from "../lib/api.js"
 import { C, curSym, getSettings, updateSettings } from "../lib/settings.js";
 import { T, tSt, registerLang, tk } from "../lib/i18n.js";
 import { FlowSettings } from "./ws/FlowSettings.jsx";
+import { RoleAvatar, RoleBadge } from "./ws/RoleAvatar.jsx";
 import { nameWithTags, fmtAmt, fmtDT, fmtD, makeId, today, toImgUrl, toFullUrl, toLogoUrl, detectGeoLocation, getGpsPoint,waLink, mailLink, openPartLabelsWindow, openShelfLabelWindow, nemigaVinUrl, isChineseVin, CHINACARMART_URL, workshopRegUrl } from "../lib/helpers.js";
 import { PartQuoteHistory, PartRfqGenerator } from "./PartNoTools.jsx";
 import { normPartNo } from "../lib/partNo.js";
@@ -187,30 +188,25 @@ export function WorkshopProfilePage({profile,onSave,wsRole="main",wsId,branches=
           </div>
           {loadingUsers&&<div style={{textAlign:"center",padding:20,color:"var(--text3)"}}>Loading...</div>}
           {!loadingUsers&&wsUsers.length===0&&<div className="card" style={{textAlign:"center",padding:24,color:"var(--text3)"}}>No sub-users yet. Add mechanics or managers.</div>}
-          {wsUsers.map(u=>(
-            <div key={u.id} className="card" style={{padding:"12px 16px",marginBottom:10,display:"flex",alignItems:"center",gap:12,flexWrap:"wrap"}}>
-              <div style={{flex:1,minWidth:120}}>
-                <div style={{fontWeight:600,fontSize:14}}>{u.name||u.username}</div>
-                <div style={{fontSize:12,color:"var(--text3)"}}>@{u.username}</div>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(max(160px,23%),1fr))",gap:12}}>
+            {wsUsers.map(u=>(
+              <div key={u.id} className="card" style={{padding:"16px 12px 12px",display:"flex",flexDirection:"column",alignItems:"center",textAlign:"center",minWidth:0}}>
+                <div style={{opacity:u.is_active?1:.45,marginBottom:10}}><RoleAvatar role={u.ws_role} size={88}/></div>
+                <div title={u.name||u.username} style={{fontWeight:700,fontSize:15,maxWidth:"100%",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{u.name||u.username}</div>
+                <div title={u.username} style={{fontSize:12,color:"var(--text3)",maxWidth:"100%",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",marginBottom:8}}>@{u.username}</div>
+                <RoleBadge role={u.ws_role}/>
+                <span className="badge" style={{fontSize:11,padding:"2px 8px",margin:"8px 0 12px",
+                  background:u.is_active?"rgba(52,211,153,.12)":"rgba(248,113,113,.12)",
+                  color:u.is_active?"var(--green)":"var(--red)"}}>
+                  {u.is_active?"Active":"Inactive"}
+                </span>
+                <div style={{display:"flex",gap:6,width:"100%",marginTop:"auto"}}>
+                  <button className="btn btn-ghost btn-sm" style={{flex:1,justifyContent:"center"}} onClick={()=>setUserForm({...u,password:""})}>✏️ Edit</button>
+                  <button className="btn btn-ghost btn-sm" style={{color:"var(--red)"}} title="Delete user" aria-label={`Delete ${u.name||u.username}`} onClick={()=>deleteWsUser(u.id)}>🗑️</button>
+                </div>
               </div>
-              <span className="badge" style={{
-                background:u.ws_role==="controller"?"rgba(52,211,153,.12)":u.ws_role==="manager"?"rgba(139,92,246,.12)":u.ws_role==="mechanic"?"rgba(96,165,250,.12)":"rgba(255,122,46,.12)",
-                color:u.ws_role==="controller"?"var(--green)":u.ws_role==="manager"?"#8b5cf6":u.ws_role==="mechanic"?"var(--blue)":"#ff7a2e",
-                fontSize:12
-              }}>
-                {u.ws_role==="estimator"?`🧮 ${tk("roleEstimator")}`:u.ws_role==="controller"?"📋 Job controller":u.ws_role==="manager"?"👔 Manager":u.ws_role==="mechanic"?"🔧 Mechanic":"👑 Main"}
-              </span>
-              <span style={{fontSize:11,padding:"2px 8px",borderRadius:5,
-                background:u.is_active?"rgba(52,211,153,.12)":"rgba(248,113,113,.12)",
-                color:u.is_active?"var(--green)":"var(--red)"}}>
-                {u.is_active?"Active":"Inactive"}
-              </span>
-              <div style={{display:"flex",gap:6}}>
-                <button className="btn btn-ghost btn-xs" onClick={()=>setUserForm({...u,password:""})}>✏️ Edit</button>
-                <button className="btn btn-ghost btn-xs" style={{color:"var(--red)"}} onClick={()=>deleteWsUser(u.id)}>🗑️</button>
-              </div>
-            </div>
-          ))}
+            ))}
+          </div>
           {userForm&&(
             <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,.6)",zIndex:1000,display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
               <div className="card" style={{width:"100%",maxWidth:400,padding:24,display:"flex",flexDirection:"column",gap:14}}>
@@ -220,12 +216,15 @@ export function WorkshopProfilePage({profile,onSave,wsRole="main",wsId,branches=
                 <div><FL label={userForm.id?"New Password (leave blank to keep)":"Password *"}/><input className="inp" type="password" value={userForm.password} onChange={e=>setUserForm(p=>({...p,password:e.target.value}))}/></div>
                 <div>
                   <FL label="Role *"/>
-                  <select className="inp" value={userForm.ws_role} onChange={e=>setUserForm(p=>({...p,ws_role:e.target.value}))}>
+                  <div style={{display:"flex",alignItems:"center",gap:10}}>
+                  <RoleAvatar role={userForm.ws_role} size={48}/>
+                  <select className="inp" style={{flex:1,minWidth:0}} value={userForm.ws_role} onChange={e=>setUserForm(p=>({...p,ws_role:e.target.value}))}>
                     <option value="mechanic">🔧 Mechanic (jobs + checklist only)</option>
                     <option value="controller">📋 Job controller (job progress + messages, no prices)</option>
                     <option value="estimator">🧮 {tk("roleEstimator")} ({tk("roleEstimatorHint")})</option>
                     <option value="manager">👔 Manager (full workshop access)</option>
                   </select>
+                  </div>
                 </div>
                 {userForm.id&&(
                   <div style={{display:"flex",alignItems:"center",gap:10}}>

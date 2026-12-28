@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { ImgLightbox } from "../shared.jsx";
 import { tk } from "../../lib/i18n.js";
 import { openJobs } from "../../lib/jobActivity.js";
@@ -7,6 +7,7 @@ import { CarThumb } from "./CarThumb.jsx";
 import { QueueList } from "./QueueList.jsx";
 import { carPhotos } from "./wsUtil.js";
 import { STAGES, fmtStay, stageDef, stageLabelKey, stageOf } from "../../lib/jobStages.js";
+import { useBackupPoll } from "../../lib/live.js";
 
 const days = (ts) => (ts ? Math.max(0, Math.floor((Date.now() - new Date(ts).getTime()) / 864e5)) : null);
 const agoText = (n) => (n === null || Number.isNaN(n) ? "" : n === 0 ? tk("edToday") : tk("edDays").replace("{n}", n));
@@ -21,10 +22,7 @@ export function EstimatorDashboard({ view, setView, jobs, wsVehicles, loading, i
   const [busy, setBusy] = useState(false);
   const [photos, setPhotos] = useState(null); // photos of one car, shown large
 
-  useEffect(() => {
-    const id = setInterval(() => { if (!document.hidden) onRefresh(); }, 60000);
-    return () => clearInterval(id);
-  }, [onRefresh]);
+  useBackupPoll(() => onRefresh(), 60000, { light: () => onRefresh(true) });
 
   const d = useMemo(() => {
     const byId = new Map(jobs.map((j) => [j.id, j]));

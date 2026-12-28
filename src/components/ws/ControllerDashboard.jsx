@@ -9,6 +9,7 @@ import { STAGES, stageLabelKey, stageOf } from "../../lib/jobStages.js";
 import { CarThumb } from "./CarThumb.jsx";
 import { MessageRow } from "./JobMessages.jsx";
 import { carPhotos, isDbError } from "./wsUtil.js";
+import { useBackupPoll, useLiveMessages } from "../../lib/live.js";
 
 const STUCK_DAYS = 3;
 const AGES = [["a", STUCK_DAYS, 14], ["b", 15, 60], ["c", 61, Infinity]]; // groups in the "no update" list
@@ -96,10 +97,8 @@ export function ControllerDashboard({ view, setView, jobs, wsVehicles, loading, 
     setState(ok ? "ok" : "failed");
   }, [wsId]);
   useEffect(() => { reload(); }, [reload]);
-  useEffect(() => {
-    const id = setInterval(() => { if (!document.hidden) { reload(); onRefresh(); } }, 60000);
-    return () => clearInterval(id);
-  }, [reload, onRefresh]);
+  useLiveMessages("", reload);
+  useBackupPoll(() => { reload(); onRefresh(); }, 60000, { light: reload });
 
   const d = useMemo(() => {
     const note = new Map(), working = new Map();

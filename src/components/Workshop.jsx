@@ -45,6 +45,7 @@ import { madeOn } from "../lib/reports.js";
 import { PushButton } from "./ws/PushSetup.jsx";
 import { DayWeekReport, ReportReady } from "./ws/DayWeekReport.jsx";
 import { JobMessagesCard, JobControlStrip } from "./ws/JobMessages.jsx";
+import { holdLive, useBackupPoll } from "../lib/live.js";
 import { useMileageCheck } from "./ws/MileageCheck.jsx";
 import { WorkTimerPage } from "./ws/WorkTimer.jsx";
 import { ControllerDashboard } from "./ws/ControllerDashboard.jsx";
@@ -334,11 +335,12 @@ export function WorkshopPage({onRefreshDash,onMoveStage,onDeclineJob,loginName="
   // Auto-refresh the Jobs kanban board so edits made on other devices (job details, quote/
   // invoice items, payments) show up without a manual refresh. Only polls while the board
   // itself is visible — never while a job is open, so an in-progress edit is never disturbed.
-  useEffect(()=>{
-    if(!onRefreshJobsBoard||wsTab!=="jobs"||view!=="list") return;
-    const id=setInterval(()=>{ if(!document.hidden) onRefreshJobsBoard(); },30000);
-    return ()=>clearInterval(id);
-  },[wsTab,view,onRefreshJobsBoard]);
+  // While live updates work (lib/live.js) this timer is only a backup.
+  useBackupPoll(()=>onRefreshJobsBoard(),30000,{on:!!onRefreshJobsBoard&&wsTab==="jobs"&&view==="list"});
+  // Live updates wait while a job is open or a card is being changed or dragged
+  const liveHeld=view!=="list"||!!(kanbanNoteEdit||kanbanDueEdit||kanbanAssignEdit||kanbanBkDateEdit||kanbanInvOpen||manualBk||kanbanPayJob);
+  useEffect(()=>{ holdLive("board",liveHeld); return ()=>holdLive("board",false); },[liveHeld]);
+  useEffect(()=>()=>holdLive("drag",false),[]);
 
   // Arriving from Scrapyard Match's "Back to job card": open that job's card straight away.
   useEffect(()=>{
@@ -1373,10 +1375,10 @@ ${inv&&showMoney?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>$
           const DROP_TARGET_COLS = ["pending","wip","done","problem","cancelled"];
 
           const handleDragStart = (job, col) => {
-            dragJobRef.current = {job, srcColId: col.id};
+            dragJobRef.current = {job, srcColId: col.id}; holdLive("drag",true);
           };
           const handleDragEnd = () => {
-            dragJobRef.current = null;
+            dragJobRef.current = null; holdLive("drag",false);
             setDragOverColId(null);
           };
           const handleDragOver = (e, colId) => {
@@ -1392,7 +1394,7 @@ ${inv&&showMoney?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>$
             e.preventDefault();
             setDragOverColId(null);
             const drag = dragJobRef.current;
-            dragJobRef.current = null;
+            dragJobRef.current = null; holdLive("drag",false);
             if (!drag || !DROP_TARGET_COLS.includes(col.id)) return;
             const {job, srcColId} = drag;
             if (srcColId === col.id) return;

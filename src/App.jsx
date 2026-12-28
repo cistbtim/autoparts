@@ -7,6 +7,8 @@ import { takeWantedJob, turnOff } from "./lib/push.js";
 import { agreedSince, canAutoMove, hasStages, isFullFlow, quotingMore, stageDef, stageOf } from "./lib/jobStages.js";
 import { isPayLock } from "./lib/payLock.js";
 import { roundInvoice, settleInvoices } from "./lib/invoiceMoney.js";
+import { mergeJobRows, readJobRows, useLiveJobs } from "./lib/live.js";
+import { RoleAvatar, RoleBadge, RoleBar } from "./components/ws/RoleAvatar.jsx";
 import { openJobs } from "./lib/jobActivity.js";
 import { sellPrice, nameWithTags, toImgUrl, toSaveUrl, toLogoUrl, extractDriveId, stripCacheBuster, toFullUrl, partPhotoUrls, today, fmtAmt, fmtDT, fmtD, makeId, makeToken, detectGeoLocation, waLink, mailLink, stripFlag, openPartLabelsWindow, normMake, REF_REFERRER_REWARD_DAYS } from "./lib/helpers.js";
 import { partNoKind, ensureLinks } from "./lib/partNo.js";
@@ -1441,6 +1443,25 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
   // (status, item/quote/invoice badges). Deliberately skips the other ~18 workshop tables that
   // refreshWorkshopData covers, so polling every 30s doesn't reintroduce the full-refetch cost.
   const refreshJobsBoard=useCallback(()=>refreshTables("workshop_jobs","workshop_job_items","workshop_quotes","workshop_invoices"),[refreshTables]);
+  // Live updates (lib/live.js): read only the jobs that changed and put them in the lists on screen.
+  // Starts after the first load, so older saved data can no longer overwrite it.
+  const [wsFirstLoadDone,setWsFirstLoadDone]=useState(false);
+  useEffect(()=>{ if(!loading&&bgLoading===0) setWsFirstLoadDone(true); },[loading,bgLoading]);
+  useLiveJobs(wsFirstLoadDone&&(role==="workshop"||role==="admin")?wsId:null,async(table,jobIds,isStopped)=>{
+    if(!jobIds){ await refreshTables(table); return true; }
+    const rows=await readJobRows(table,jobIds,wsF);
+    if(isStopped()) return true;
+    if(!rows) return false;
+    const put=(set,dateKey,list=rows)=>set(old=>mergeJobRows(old,list,table,jobIds,dateKey));
+    if(table==="workshop_jobs"){
+      put(setWorkshopJobs,"date_in");
+      const gone=jobIds.filter(id=>!rows.some(r=>String(r.id)===id));
+      db.workshopJobs.bulkPut(rows).then(()=>db.workshopJobs.bulkDelete(gone)).catch(()=>{});
+    } else if(table==="workshop_job_items"){ put(setWorkshopJobItems); db.workshopJobItems.bulkPut(rows).catch(()=>{}); }
+    else if(table==="workshop_quotes") put(setWorkshopQuotes,"quote_date");
+    else if(table==="workshop_invoices") put(setWorkshopInvoices,"invoice_date",settleInvoices(rows));
+    return true;
+  });
   // A tapped phone notice (lib/push.js): open that job, with fresh data
   useEffect(()=>{
     if(role!=="workshop") return undefined;
@@ -1454,7 +1475,8 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
     window.addEventListener("ws-open-job",go);
     return ()=>window.removeEventListener("ws-open-job",go);
   },[role,refreshJobsBoard]);
-  const refreshEstimatorDash=useCallback(()=>refreshTables("workshop_jobs","workshop_invoices","workshop_quotes","ws_supplier_requests","ws_supplier_quotes","ws_sq_replies","ws_purchase_orders"),[refreshTables]);
+  // liveOnly===true: only what live updates do not cover
+  const refreshEstimatorDash=useCallback((liveOnly)=>refreshTables(...(liveOnly===true?[]:["workshop_jobs","workshop_invoices","workshop_quotes"]),"ws_supplier_requests","ws_supplier_quotes","ws_sq_replies","ws_purchase_orders"),[refreshTables]);
 
   const refreshLoginLogs=useCallback(async()=>{
     setLoginLogsLoading(true);
@@ -6032,12 +6054,13 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
         {/* Brand + user */}
         <div style={{padding:"16px 14px 10px"}}>
           <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:12}}>
-            <div style={{width:36,height:36,borderRadius:10,background:"var(--accent)",display:"flex",alignItems:"center",justifyContent:"center",fontWeight:700,fontSize:13,color:"#fff",flexShrink:0,fontFamily:"'Rajdhani',sans-serif",letterSpacing:".05em"}}>
+            {role==="workshop"?<RoleAvatar role={wsSubRole} size={48}/>:<div style={{width:36,height:36,borderRadius:10,background:"var(--accent)",display:"flex",alignItems:"center",justifyContent:"center",fontWeight:700,fontSize:13,color:"#fff",flexShrink:0,fontFamily:"'Rajdhani',sans-serif",letterSpacing:".05em"}}>
               {(user.name||user.username||"?").slice(0,2).toUpperCase()}
-            </div>
+            </div>}
             <div style={{overflow:"hidden"}}>
               <div style={{fontSize:13,fontWeight:600,color:"var(--text)",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",maxWidth:150}}>{user.name||user.username}</div>
-              <div style={{fontSize:10,color:"var(--text3)",textTransform:"uppercase",letterSpacing:".06em",marginTop:1}}>{t[role]||role}</div>
+              {role==="workshop"?<div style={{marginTop:3}}><RoleBadge role={wsSubRole}/></div>
+              :<div style={{fontSize:10,color:"var(--text3)",textTransform:"uppercase",letterSpacing:".06em",marginTop:1}}>{t[role]||role}</div>}
             </div>
           </div>
           <div style={{maxWidth:"100%",overflow:"hidden",marginBottom:4}}>
@@ -6249,10 +6272,10 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
               <div className="ws-more-handle"><span/></div>
               {/* User info row */}
               <div style={{display:"flex",alignItems:"center",gap:10,padding:"6px 16px 12px",borderBottom:"1px solid var(--border)"}}>
-                <div style={{width:38,height:38,borderRadius:"50%",background:ROLES[role]?.bg,border:`2px solid ${ROLES[role]?.color}55`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:17,flexShrink:0}}>{ROLES[role]?.icon}</div>
+                <RoleAvatar role={wsSubRole} size={44}/>
                 <div style={{flex:1}}>
                   <div style={{fontSize:13,fontWeight:700,color:"var(--text)"}}>{user.name||user.username}</div>
-                  <span className="badge" style={{background:ROLES[role]?.bg,color:ROLES[role]?.color,fontSize:10,padding:"1px 8px"}}>{wsController?"job controller":wsEstimator?(t.roleEstimator||"Estimator"):wsRole}</span>
+                  <RoleBadge role={wsSubRole}/>
                   {user.spare_shop_name&&<div style={{fontSize:11,color:"rgba(37,99,235,.8)",marginTop:3,display:"flex",alignItems:"center",gap:4}}>🏪 {user.spare_shop_name} <span style={{fontSize:10}}>🔒</span></div>}
                 </div>
                 <div style={{display:"flex",gap:4,flexWrap:"wrap"}}>
@@ -6360,6 +6383,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
 
       {/* MAIN CONTENT */}
       <main className="main-content" style={{marginLeft:240,padding:26,minHeight:"100vh"}}>
+        {role==="workshop"&&<RoleBar role={wsSubRole} name={user.name||user.wsUsername||user.username}/>}
 
         {/* ── Platform brand strip — shown above every module so it's always clear which platform this is ──
              On tablet widths, the Workshop module instead shows its own compact version merged into one

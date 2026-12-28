@@ -1,5 +1,5 @@
 export const CSS = `
-:root{--bg:#080b12;--surface:#0f1420;--surface2:#161c2d;--surface3:#1d2540;--border:rgba(255,255,255,0.07);--border2:rgba(255,255,255,0.12);--accent:#ff7a2e;--accent2:#ff9a5c;--text:#f1f5f9;--text2:#94a3b8;--text3:#475569;--green:#34d399;--red:#f87171;--blue:#60a5fa;--yellow:#fbbf24;--purple:#a78bfa;--radius:14px;--radius-sm:8px;--shadow:0 4px 24px rgba(0,0,0,0.4);--shadow-lg:0 8px 48px rgba(0,0,0,0.6);--glow:0 0 20px rgba(255,122,46,0.15);--sidebar-bg:#2b2e3b}
+:root{--role-owner:#1f3a68;--role-manager:#6a3d9a;--role-controller:#b85f12;--role-mechanic:#1c7a3a;--role-estimator:#17808a;--role-accounts:#7a4f2e;--bg:#080b12;--surface:#0f1420;--surface2:#161c2d;--surface3:#1d2540;--border:rgba(255,255,255,0.07);--border2:rgba(255,255,255,0.12);--accent:#ff7a2e;--accent2:#ff9a5c;--text:#f1f5f9;--text2:#94a3b8;--text3:#475569;--green:#34d399;--red:#f87171;--blue:#60a5fa;--yellow:#fbbf24;--purple:#a78bfa;--radius:14px;--radius-sm:8px;--shadow:0 4px 24px rgba(0,0,0,0.4);--shadow-lg:0 8px 48px rgba(0,0,0,0.6);--glow:0 0 20px rgba(255,122,46,0.15);--sidebar-bg:#2b2e3b}
 [data-theme="light"]{--bg:#f0ede8;--surface:#ffffff;--surface2:#f5f2ee;--surface3:#e8e4de;--border:rgba(0,0,0,0.08);--border2:rgba(0,0,0,0.14);--text:#1c1c1e;--text2:#48484a;--text3:#8e8e93;--green:#16a34a;--red:#dc2626;--blue:#2563eb;--yellow:#d97706;--purple:#7c3aed;--shadow:0 2px 16px rgba(0,0,0,0.07);--shadow-lg:0 8px 40px rgba(0,0,0,0.12);--glow:0 0 20px rgba(255,122,46,0.1)}
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:var(--bg);color:var(--text);font-family:'DM Sans',sans-serif;-webkit-font-smoothing:antialiased;overscroll-behavior-y:none}
@@ -222,6 +222,10 @@ select.inp{cursor:pointer}textarea.inp{resize:vertical;min-height:72px}
   .velg-scanline{margin-top:10px}
 }
 @media(prefers-reduced-motion:reduce){.velg-scanline::after{animation:none;left:0}}
+.ws-role-badge{display:inline-block;color:#fff;font-size:11px;font-weight:700;line-height:1.5;padding:1px 9px;border-radius:99px;white-space:nowrap}
+.ws-role-bar{display:none;align-items:center;gap:8px;margin-bottom:10px}
+@media(max-width:767px){.ws-role-bar{display:flex}}
+.ws-role-name{font-size:14px;font-weight:700;color:var(--text);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .velg-mainstrip{position:sticky;top:0;z-index:30;background:var(--bg);display:flex;align-items:center;justify-content:center;gap:16px;margin-bottom:28px;padding-bottom:18px;border-bottom:1px solid var(--border)}
 .velg-mainstrip-icon{flex-shrink:0;width:60px;height:60px}
 .velg-mainstrip-text{text-align:left}

@@ -179,3 +179,4 @@ Radius hierarchy: 8px for controls (buttons, inputs, chips), 14px for cards and 
 | 2026-10-25 | Keep pink table-row hover | Existing intentional house style; recorded so it is never "cleaned up". |
 | 2026-10-25 | Keep orange as the only accent; light workspace + dark sidebar | Matches current brand and the use scene (bright workshops and counters). |
 | 2026-12-19 | Supplier quote pages: cool page background, one light tint per part card, header shows the asking shop | Owner asked, so suppliers can tell parts apart on a phone. Tints live in `src/lib/portalColors.js` and are for these pages only. |
+| 2026-12-28 | Workshop role pictures: one drawing and one colour per role (`--role-*` in `src/styles.js`, files in `public/avatars/`) | Owner asked, so everyone sees which login is in use. The colours are for the role picture and name only. |

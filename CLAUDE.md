@@ -40,6 +40,7 @@ src/
 │   ├── i18n.js                # Translations T object, setCurrentLang, tSt
 │   ├── helpers.js             # URL/format utilities (toImgUrl, fmtAmt, makeId, waLink, …)
 │   ├── constants.js           # ROLES, CAR_MAKES, getCategories, getSubInfo, canAccess, …
+│   ├── live.js                # Live updates for the workshop board and job messages (signals from docs/ws_realtime.sql, timers as backup)
 │   ├── barcode.js             # Dynamsoft PDF417 decoder for SA eNaTIS licence discs
 │   └── tutorials.js           # Help Center catalogue (TUTORIALS), searchTutorials, helpUrl — add new tutorials here
 ├── components/

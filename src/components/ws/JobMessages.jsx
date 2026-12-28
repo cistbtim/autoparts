@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Overlay, MHead, FL } from "../shared.jsx";
 import { api } from "../../lib/api.js";
+import { useBackupPoll, useLiveMessages } from "../../lib/live.js";
 import { tk } from "../../lib/i18n.js";
 import { JOB_MSG_TABLE as TABLE, isAuto, isForMe, messageText, sendJobMessage } from "../../lib/jobMessages.js";
 import { stageLabelKey } from "../../lib/jobStages.js";
 import { SetupNotice } from "./wsSetup.jsx";
 import { isDbError, isMissingTable } from "./wsUtil.js";
 
-const POLL_MS = 60000;
+const POLL_MS = 60000; // backup only, while live updates work
 
 // Who a message can be sent to. These are jobs in the workshop, not separate logins:
 // the owner and manager logins also see what is meant for reception and the parts buyer.
@@ -20,8 +21,8 @@ const REPLY_TO = { main: "owner", manager: "reception", estimator: "estimator", 
 
 const when = (ts) => new Date(ts).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-// Loads messages now and again every minute while the page is on screen.
-function useMessages(query) {
+// Loads messages now, when someone writes one (live updates), and on a timer as backup.
+function useMessages(query, jobId) {
   const [rows, setRows] = useState([]);
   const [missing, setMissing] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -33,11 +34,8 @@ function useMessages(query) {
     else setFailed(true);
   }, [query]);
   useEffect(() => { reload(); }, [reload]);
-  useEffect(() => {
-    if (missing) return;
-    const id = setInterval(() => { if (!document.hidden) reload(); }, POLL_MS);
-    return () => clearInterval(id);
-  }, [missing, reload]);
+  useLiveMessages(jobId, reload);
+  useBackupPoll(reload, POLL_MS, { on: !missing });
   return { rows, missing, failed, reload };
 }
 
@@ -75,7 +73,7 @@ export function MessageRow({ m, me, job, onOpenJob, onReply, onChanged }) {
 
 // Tile on the job screen: messages about this one car.
 export function JobMessagesCard({ job, wsId, me, full = false }) {
-  const { rows, missing, failed, reload } = useMessages(job?.id ? `job_id=eq.${encodeURIComponent(job.id)}&order=created_at.desc` : "");
+  const { rows, missing, failed, reload } = useMessages(job?.id ? `job_id=eq.${encodeURIComponent(job.id)}&order=created_at.desc` : "", job?.id);
   const [open, setOpen] = useState(false);
   const [to, setTo] = useState("reception");
   const [body, setBody] = useState("");

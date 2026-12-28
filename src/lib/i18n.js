@@ -563,6 +563,7 @@ export const T = {
     fsLockHint: "Checks are never locked. You can let a single job go ahead with a reason.",
     fsPct: "Deposit, % of the quotation total",
     fsLimits: "Days before a stage counts as overdue",
+    rlOwner: "Owner", rlManager: "Manager", rlController: "Job controller", rlMechanic: "Mechanic", rlAccounts: "Accounts",
     roleEstimator: "Estimator", roleEstimatorHint: "quotes, ordering, payments",
   },
 };

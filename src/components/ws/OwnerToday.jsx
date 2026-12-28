@@ -10,6 +10,7 @@ import { balanceOf, madeOn, receivedRows } from "../../lib/reports.js";
 import { CarThumb } from "./CarThumb.jsx";
 import { OwnerBoard } from "./OwnerBoard.jsx";
 import { carPhotos } from "./wsUtil.js";
+import { useBackupPoll, useLiveMessages } from "../../lib/live.js";
 
 const DAY = 864e5;
 const FORGOTTEN_MS = DAY / 2; // a timer running longer than this was most likely never stopped
@@ -45,10 +46,8 @@ export function OwnerToday({ wsId, isOwner, jobs, invoices, quotes, requests, su
     setNow(Date.now());
   }, [wsId, isOwner, today]);
   useEffect(() => { reload(); }, [reload]);
-  useEffect(() => {
-    const id = setInterval(() => { if (!document.hidden) { reload(); onRefresh(); } }, 60000);
-    return () => clearInterval(id);
-  }, [reload, onRefresh]);
+  useLiveMessages("", reload);
+  useBackupPoll(() => { reload(); onRefresh(); }, 60000, { light: () => { reload(); onRefresh(true); } });
 
   const limit = Math.max(1, Math.round(+profile?.stuck_days) || 1);
   const canEdit = isOwner && !wsLocked && !!profile && "stuck_days" in profile; // the column comes with the SQL

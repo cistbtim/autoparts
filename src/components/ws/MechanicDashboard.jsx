@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { tk } from "../../lib/i18n.js";
 import { openJobs } from "../../lib/jobActivity.js";
 import { mechanicQueue } from "../../lib/jobQueue.js";
 import { QueueList } from "./QueueList.jsx";
+import { useBackupPoll } from "../../lib/live.js";
 
 const same = (a, b) => (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
 
@@ -10,10 +11,7 @@ const same = (a, b) => (a || "").trim().toLowerCase() === (b || "").trim().toLow
 export function MechanicDashboard({ jobs, invoices, wsVehicles, loading, profile, me, payOf, onOpenJob, onRefresh }) {
   const [all, setAll] = useState(false);
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    const id = setInterval(() => { if (!document.hidden) onRefresh(); }, 60000);
-    return () => clearInterval(id);
-  }, [onRefresh]);
+  useBackupPoll(() => onRefresh(), 60000);
 
   const q = useMemo(() => {
     const rows = mechanicQueue(openJobs(jobs, invoices).filter((j) => !j.is_problem), payOf);

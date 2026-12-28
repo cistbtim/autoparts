@@ -273,7 +273,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
   const wsF  = wsId ? `&workshop_id=eq.${wsId}` : ""; // query filter
   const isBranchUser = BRANCH_ROLES.includes(role);
   const isMobileDevice = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.innerWidth<768;
-  const initTab = initialVehiclesMake&&role==="admin"?"vehicles":role==="customer"?"shop":role==="supplier"?"supplierParts":role==="licence_agent"?"licenceAgentQueue":(role==="car_sales"||role==="carsales_admin")?"carSalesListings":role==="shipper"?"orders":role==="stockman"?"inventory":role==="manager"?"stocktake":role==="workshop"?(wsEstimator||wsController?"wsdash":wsRole==="mechanic"?"workshop":"wsreport"):(role==="scrapyard"||role==="scrapyard_admin")?"sy_dashboard":(role==="rental"||role==="rental_admin")?"rental_dashboard":role==="branch_picker"?"orders":role==="branch_salesman"?"pos":role==="branch_admin"?"requestsKanban":role==="branch_manager"?"requestsKanban":isBranchUser?"inventory":role==="demo"?"inventory":role==="admin"?"requestsKanban":"dashboard";
+  const initTab = initialVehiclesMake&&role==="admin"?"vehicles":role==="customer"?"shop":role==="supplier"?"supplierParts":role==="licence_agent"?"licenceAgentQueue":(role==="car_sales"||role==="carsales_admin")?"carSalesListings":role==="shipper"?"orders":role==="stockman"?"inventory":role==="manager"?"stocktake":role==="workshop"?(wsEstimator||wsController||wsSubRole==="manager"?"wsdash":wsRole==="mechanic"?"workshop":"wsreport"):(role==="scrapyard"||role==="scrapyard_admin")?"sy_dashboard":(role==="rental"||role==="rental_admin")?"rental_dashboard":role==="branch_picker"?"orders":role==="branch_salesman"?"pos":role==="branch_admin"?"requestsKanban":role==="branch_manager"?"requestsKanban":isBranchUser?"inventory":role==="demo"?"inventory":role==="admin"?"requestsKanban":"dashboard";
   const [tab,setTab] = useState(initTab);
   // Remember which menu the user came from, so the WS Report can offer "← Back"
   const prevTabRef = useRef(null), curTabRef = useRef(initTab);
@@ -5589,8 +5589,8 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
         {id:"wscarcancelled",icon:"❌",label:"Cancelled Sales",            roles:["admin","manager"]},
         {id:"wsdocs",      icon:"📎",label:t.wsDocs||"Documents",          roles:["admin","manager"]},
         {id:"wslicencerenewal",icon:"🪪",label:t.wsLicenceRenewal||"Licence Renewals", roles:["admin","manager"]},
-        {id:"wsstatement", icon:"📄",label:t.wsStatement,                 roles:["admin","manager"]},
-        {id:"wsreport",    icon:"📊",label:t.wsReport,                    roles:["admin","manager"]},
+        {id:"wsstatement", icon:"📄",label:t.wsStatement,                 roles:["admin"]},
+        {id:"wsreport",    icon:"📊",label:t.wsReport,                    roles:["admin"]},
         {id:"wssubscriptions",icon:"💳",label:t.wsSubscriptions,          roles:["admin"]},
       ]
     }]:[]),
@@ -5599,7 +5599,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
       {
         id:"grp_ws_jobs", icon:"🔧", label:t.grpWorkshop||"Workshop — Jobs", roles:["workshop"], badge:pendingWsBookings,
         children:[
-          {id:"wsdash",      icon:"🏠",label:tk("edTitle"),   roles:["workshop"], wsRoles:["estimator","controller",...(wsMechHome?["mechanic"]:[])]},
+          {id:"wsdash",      icon:"🏠",label:tk("edTitle"),   roles:["workshop"], wsRoles:["manager","estimator","controller",...(wsMechHome?["mechanic"]:[])]},
           {id:"workshop",    icon:"🔧",label:t.wsJobs,       roles:["workshop"]},
           {id:"wstimer",     icon:"⏱️",label:t.wsWorkTimer||"Work Timer", roles:["workshop"], wsRoles:["main","manager","estimator","controller"]},
           {id:"wscustomers", icon:"👥",label:t.wsCustomers,  roles:["workshop"], wsRoles:["main","manager","estimator"]},
@@ -5637,8 +5637,8 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
           {id:"wsdocs",      icon:"📎",label:t.wsDocs||"Documents", roles:["workshop"], wsRoles:["main","manager","estimator"]},
           {id:"wsmatch",     icon:"🔎",label:"Scrapyard Match",       roles:["workshop"], wsRoles:["main","manager"]},
           {id:"wslicencerenewal",icon:"🪪",label:t.wsLicenceRenewal||"Licence Renewals",roles:["workshop"], wsRoles:["main","manager"]},
-          {id:"wsstatement", icon:"📄",label:t.wsStatement,    roles:["workshop"], wsRoles:["main","manager"]},
-          {id:"wsreport",    icon:"📊",label:t.wsReport,       roles:["workshop"], wsRoles:["main","manager"]},
+          {id:"wsstatement", icon:"📄",label:t.wsStatement,    roles:["workshop"], wsRoles:["main"]},
+          {id:"wsreport",    icon:"📊",label:t.wsReport,       roles:["workshop"], wsRoles:["main"]},
           {id:"wsprofile",   icon:"⚙️",label:t.wsSettings,     roles:["workshop"], wsRoles:["main"]},
         ]
       },
@@ -6218,9 +6218,11 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
               {id:"wscarforsale",icon:"🏷️", label:"For Sale Cars"},
               {id:"wscarsold",  icon:"🏁", label:"Sold Cars"},
               {id:"wscarcancelled",icon:"❌", label:"Cancelled Sales"},
+              ]),
+              ...(role!=="manager"&&wsSubRole==="main"?[
               {id:"wsstatement",icon:"📄", label:t.wsStatement||"Statement"},
               {id:"wsreport",   icon:"📊", label:t.wsReport||"Report"},
-              ]),
+              ]:[]),
               ...(wsRole==="main"?[{id:"wsprofile",icon:"⚙️",label:t.wsSettings||"Settings"}]:[]),
             ]
           }]:[]),
@@ -6298,7 +6300,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
               )}
               </>
             ) : (
-              [...(wsEstimator?[{id:"wsdash",icon:"🏠",label:tk("edTitle")}]:[]),{id:"workshop",icon:"🔧",label:"Jobs"},...(wsEstimator?[]:[{id:"wscustomers",icon:"👥",label:"Customers"}]),{id:"wsquotations",icon:"📝",label:"Quotes"},{id:"wsinvoices",icon:"🧾",label:"Invoices"}].map(n=>(
+              [...(wsEstimator||wsSubRole==="manager"?[{id:"wsdash",icon:"🏠",label:tk("edTitle")}]:[]),{id:"workshop",icon:"🔧",label:"Jobs"},...(wsEstimator?[]:[{id:"wscustomers",icon:"👥",label:"Customers"}]),{id:"wsquotations",icon:"📝",label:"Quotes"},{id:"wsinvoices",icon:"🧾",label:"Invoices"}].map(n=>(
                 <button key={n.id} className={`mob-nav-btn ${tab===n.id?"on":""}`} onClick={()=>setTab(n.id)} style={{position:"relative"}}>
                   <span className="mi">{n.icon}</span>
                   <span style={{fontSize:9,marginTop:2}}>{n.label}</span>

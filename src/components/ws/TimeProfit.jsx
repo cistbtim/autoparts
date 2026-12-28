@@ -1,4 +1,5 @@
 import { billItems } from "../../lib/checkFee.js";
+import { invoiceProfit, madeOn, sumProfit } from "../../lib/reports.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Overlay, MHead } from "../shared.jsx";
 import { HelpIcon } from "../HelpIcon.jsx";
@@ -303,7 +304,7 @@ export function JobTimeProfitCard({ job, items, wsId, wsRole, userName, wsLocked
 }
 
 // ── Report section: mechanic performance + most profitable jobs ─────────────
-export function WsPerformanceReport({ wsId, jobs = [], jobItems = [] }) {
+export function WsPerformanceReport({ wsId, jobs = [], jobItems = [], invoices = [] }) {
   const [period, setPeriod] = useState("month"); // month | last | quarter | all
   const [entries, setEntries] = useState([]);
   const [missing, setMissing] = useState(false);
@@ -378,12 +379,12 @@ export function WsPerformanceReport({ wsId, jobs = [], jobItems = [] }) {
     return Object.values(byMech).map(o => ({ ...o, jobCount: o.jobs.size })).sort((a, b) => (b.earned - a.earned) || (b.minutes - a.minutes));
   })();
 
-  const profitRows = jobs
-    .filter(j => inRange(j.date_in) && !j.is_cancelled && (itemsByJob[j.id] || []).length > 0)
-    .map(j => ({ j, f: jobFinancials(billItems(j, itemsByJob[j.id]), paysByJob[j.id] || []) }))
+  // The same figures as the weekly report: invoices, on the day they were made
+  const profitRows = invoiceProfit(invoices.filter(i => inRange(madeOn(i))), { jobs, jobItems, pays })
+    .map(f => ({ j: f.job || { id: f.inv.id, vehicle_reg: f.inv.vehicle_reg, customer_name: f.inv.invoice_customer }, f: { ...f, partsNoCost: f.noCost } }))
     .sort((a, b) => b.f.profit - a.f.profit);
-
-  const totals = profitRows.reduce((s, r) => ({ rev: s.rev + r.f.revenue, cost: s.cost + r.f.partsCost, pay: s.pay + r.f.labourCost, profit: s.profit + r.f.profit }), { rev: 0, cost: 0, pay: 0, profit: 0 });
+  const sums = sumProfit(profitRows.map(r => r.f));
+  const totals = { rev: sums.revenue, cost: sums.partsCost, pay: sums.labourCost, profit: sums.profit };
   const th = { textAlign: "right", fontSize: 11, fontWeight: 800, letterSpacing: ".05em", textTransform: "uppercase" };
 
   return (
@@ -438,7 +439,7 @@ export function WsPerformanceReport({ wsId, jobs = [], jobItems = [] }) {
       <div className="card" style={{ overflow: "auto" }}>
         <div style={{ padding: "10px 14px", fontWeight: 700, fontSize: 13, borderBottom: "1px solid var(--border)" }}>💰 Jobs by profit (best first)</div>
         {profitRows.length === 0
-          ? <div style={{ padding: 20, textAlign: "center", color: "var(--text3)", fontSize: 13 }}>No jobs with parts or labour in this period.</div>
+          ? <div style={{ padding: 20, textAlign: "center", color: "var(--text3)", fontSize: 13 }}>No invoices were made in this period.</div>
           : (
             <table className="tbl" style={{ width: "100%" }}>
               <thead><tr><th>Job</th><th style={th}>Sales</th><th style={th}>Parts cost</th><th style={th}>Tech pay</th><th style={th}>Profit</th><th style={th}>Margin</th></tr></thead>
@@ -457,7 +458,7 @@ export function WsPerformanceReport({ wsId, jobs = [], jobItems = [] }) {
             </table>
           )}
         {profitRows.length > 15 && <div style={{ padding: "8px 14px", fontSize: 12, color: "var(--text3)" }}>Showing the best 15 of {profitRows.length} jobs.</div>}
-        <div style={{ padding: "8px 14px", fontSize: 11, color: "var(--text3)", borderTop: "1px solid var(--border)" }}>Profit = sales minus parts cost minus technician pay. Add cost prices to parts and record technician pay on each job for accurate results. ⚠️ marks jobs with parts that have no cost price.</div>
+        <div style={{ padding: "8px 14px", fontSize: 11, color: "var(--text3)", borderTop: "1px solid var(--border)" }}>Invoiced jobs, by the day the invoice was made. Profit = sales without VAT minus parts cost minus technician pay. Add cost prices to parts and record technician pay on each job for accurate results. ⚠️ marks jobs with parts that have no cost price.</div>
       </div>
     </div>
   );

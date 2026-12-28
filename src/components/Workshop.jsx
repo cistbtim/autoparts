@@ -42,6 +42,7 @@ import { JobTimeProfitCard, WsPerformanceReport } from "./ws/TimeProfit.jsx";
 import { WorkTypeReport } from "./ws/WorkTypeReport.jsx";
 import { MonthlyMoney, StageTimes } from "./ws/OwnerReports.jsx";
 import { madeOn } from "../lib/reports.js";
+import { DayWeekReport, ReportReady } from "./ws/DayWeekReport.jsx";
 import { JobMessagesCard, JobControlStrip } from "./ws/JobMessages.jsx";
 import { useMileageCheck } from "./ws/MileageCheck.jsx";
 import { WorkTimerPage } from "./ws/WorkTimer.jsx";
@@ -633,6 +634,8 @@ export function WorkshopPage({onRefreshDash,onMoveStage,onDeclineJob,wsEstimator
 
   // ── Sub-nav tabs ─────────────────────────────────────────────
   const quoteResponses = quotes.filter(q=>q.confirm_status==="confirmed"||q.confirm_status==="declined").length;
+  // The report and the statement show all the money: owner (and system admin) only
+  const isBoss = role!=="manager"&&wsMe?.role==="main";
   const ESTIMATOR_HIDDEN = ["wsmechpay","wscarforsale","wscarsold","wscarcancelled","wsmatch","wslicencerenewal","statement","report"];
   const WS_TABS = (wsRole==="mechanic" ? [
     ["jobs",       "🔧 Jobs",        jobs.length],
@@ -640,7 +643,7 @@ export function WorkshopPage({onRefreshDash,onMoveStage,onDeclineJob,wsEstimator
     ...(wsController?[["wsdash", `🏠 ${tk("edTitle")}`, null],["wstimer", "⏱️ Work Timer", null]]:[]),
   ] : [
     ["jobs",       "🔧 Jobs",        jobs.length],
-    ...(wsEstimator?[["wsdash", `🏠 ${tk("edTitle")}`, null]]:[]),
+    ...(wsEstimator||wsMe?.role==="manager"?[["wsdash", `🏠 ${tk("edTitle")}`, null]]:[]),
     ["wstimer",    "⏱️ Work Timer",  null],
     ["customers",  "👥 Customers",   wsCustomers.length],
     ["wsbookings", wsBookings.filter(b=>b.status==="pending").length>0?`🗓️ Bookings 🔔`:"🗓️ Bookings", wsBookings.filter(b=>b.status!=="deleted").length||null],
@@ -665,7 +668,13 @@ export function WorkshopPage({onRefreshDash,onMoveStage,onDeclineJob,wsEstimator
     ["wslicencerenewal", "🪪 Licence Renewals", wsLicenceRenewals.length||null],
     ["statement",  "📋 Statement",   null],
     ["report",     "📊 Report",      null],
-  ]).filter(([id])=>!wsEstimator||!ESTIMATOR_HIDDEN.includes(id));
+  ]).filter(([id])=>(!wsEstimator||!ESTIMATOR_HIDDEN.includes(id))&&(isBoss||!["statement","report"].includes(id)));
+
+  // Stuck cars and cars per stage; the money next to them is for the owner only
+  const ownerTop = onOpenJob => wsId&&<OwnerToday wsId={wsId} isOwner={isBoss} jobs={jobs} invoices={invoices} quotes={quotes} requests={wsSupplierRequests} supplierQuotes={wsSupplierQuotes} replies={wsSqReplies}
+    wsVehicles={wsVehicles} profile={wsProfile} full={isFullFlow(wsProfile)} loading={jobsLoading} today={todayYmd()} fmt={fmt} wsLocked={wsLocked}
+    listOpen={stuckOpen} setListOpen={setStuckOpen} onSaveDays={n=>onSaveWsProfile({stuck_days:n})}
+    onOpenJob={onOpenJob} onShowOwing={()=>setOutstandingOpen(true)} onRefresh={onRefreshDash}/>;
 
   // ── Report stats ─────────────────────────────────────────────
   const totalInvoiced  = invoices.reduce((s,i)=>s+(+i.total||0),0);
@@ -863,6 +872,7 @@ Thank you!`):null;
           <div style={{fontSize:11,color:"var(--text3)",whiteSpace:"nowrap"}}>Book In &amp; Photos still work</div>
         </div>
       )}
+      {isBoss&&role==="workshop"&&wsId&&<ReportReady wsId={wsId} profile={wsProfile} today={todayYmd()} onOpen={()=>onGoToReport?onGoToReport():setWsTab("report")}/>}
       {/* Subscription banner + jobs/invoices summary now show inside the global
           header row next to "VelGenius | Workshop" (App.jsx velg-mainstrip-wsinfo)
           — this used to be its own separate row here, directly below that header,
@@ -878,7 +888,7 @@ Thank you!`):null;
           )}
         </div>
         <div className="ws-head-side" style={{display:"flex",flexDirection:"column",alignItems:"flex-end",gap:8}}>
-          {wsRole!=="mechanic"&&!wsEstimator&&(
+          {isBoss&&(
             wsTab==="report"&&onGoToJobs
               ? null /* the same button stands below the two cards at the top of the report */
               : <button className="btn btn-ghost" onClick={()=>onGoToReport?onGoToReport():setWsTab("report")}
@@ -2760,6 +2770,10 @@ ${inv&&showMoney?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>$
         <MechanicDashboard jobs={jobs} invoices={invoices} wsVehicles={wsVehicles} loading={jobsLoading} profile={wsProfile} me={wsMe} payOf={payOf} onRefresh={onRefreshJobsBoard}
           onOpenJob={j=>{ setJobDetailTab("menu"); setActiveJob(j); setView("job"); }}/>
       )}
+      {wsTab==="wsdash"&&wsMe?.role==="manager"&&wsId&&(()=>{
+        const openJob=j=>{ setJobDetailTab("menu"); setActiveJob(j); setView("job"); };
+        return <>{ownerTop(openJob)}<StageTimes wsId={wsId} jobs={jobs} full={isFullFlow(wsProfile)} onOpenJob={openJob}/></>;
+      })()}
       {wsTab==="wsdash"&&wsEstimator&&(
         <EstimatorDashboard orders={wsPurchaseOrders} payOf={payOf} profile={wsProfile} view={dashView==="todo"&&!full?"open":dashView||(full?"todo":"open")} setView={setDashView} jobs={jobs} wsVehicles={wsVehicles} loading={jobsLoading} invoices={invoices} requests={wsSupplierRequests} supplierQuotes={wsSupplierQuotes} replies={wsSqReplies}
           full={isFullFlow(wsProfile)} fmt={fmt} onRefresh={onRefreshDash}
@@ -2790,7 +2804,7 @@ ${inv&&showMoney?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>$
       )}
 
       {/* ══════════════ STATEMENT TAB ══════════════ */}
-      {wsTab==="statement"&&(()=>{
+      {wsTab==="statement"&&isBoss&&(()=>{
         const sc=stmtCust?wsCustomers.find(c=>c.id===stmtCust):null;
         const scJobs=sc?jobs.filter(j=>j.workshop_customer_id===sc.id||j.customer_name===sc.name):[];
         const scJobIds=scJobs.map(j=>j.id);
@@ -2901,7 +2915,7 @@ ${inv&&showMoney?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>$
       })()}
 
       {/* ══════════════ REPORT TAB ══════════════ */}
-      {wsTab==="report"&&(()=>{
+      {wsTab==="report"&&isBoss&&(()=>{
         const now=new Date();
         const thisMonth=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}`;
         const lastMonth=new Date(now.getFullYear(),now.getMonth()-1,1);
@@ -2939,10 +2953,9 @@ ${inv&&showMoney?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>$
 
         const openFromReport=j=>{ setJobDetailTab("menu"); setActiveJob(j); setView("job"); };
         return (<>
-          {wsId&&<OwnerToday wsId={wsId} isOwner={wsMe?.role==="main"} jobs={jobs} invoices={invoices} quotes={quotes} requests={wsSupplierRequests} supplierQuotes={wsSupplierQuotes} replies={wsSqReplies}
-            wsVehicles={wsVehicles} profile={wsProfile} full={isFullFlow(wsProfile)} loading={jobsLoading} today={todayYmd()} fmt={fmt} wsLocked={wsLocked}
-            listOpen={stuckOpen} setListOpen={setStuckOpen} onSaveDays={n=>onSaveWsProfile({stuck_days:n})}
-            onOpenJob={openFromReport} onShowOwing={()=>setOutstandingOpen(true)} onRefresh={onRefreshDash}/>}
+          {ownerTop(openFromReport)}
+          {wsId&&<DayWeekReport wsId={wsId} jobs={jobs} jobItems={jobItems} invoices={invoices} quotes={quotes} full={isFullFlow(wsProfile)} today={todayYmd()} fmt={fmt} loading={jobsLoading}
+            onOpenJob={openFromReport} onShowOwing={()=>setOutstandingOpen(true)}/>}
           {wsId&&<StageTimes wsId={wsId} jobs={jobs} full={isFullFlow(wsProfile)} onOpenJob={openFromReport}/>}
           <JobControlStrip wsId={wsId} jobs={jobs} me={wsMe} today={todayYmd()} onOpenJob={openFromReport}/>
           <div style={{display:"flex",gap:8,marginBottom:12,flexWrap:"wrap"}}>
@@ -3042,7 +3055,7 @@ ${inv&&showMoney?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>$
           {/* Monthly table */}
           <MonthlyMoney wsId={wsId} invoices={invoices} quotes={quotes} jobs={jobs} thisMonth={thisMonth} fmt={fmt}/>
           <WorkTypeReport jobs={jobs} jobItems={jobItems} invoices={invoices}/>
-          <WsPerformanceReport wsId={wsId} jobs={jobs} jobItems={jobItems}/>
+          <WsPerformanceReport wsId={wsId} jobs={jobs} jobItems={jobItems} invoices={invoices}/>
         </>);
       })()}
 

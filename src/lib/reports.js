@@ -1,4 +1,5 @@
 // How the workshop reports count money and waiting time. Every page that shows these figures uses this file.
+import { billItems } from "./checkFee.js";
 import { STAGES } from "./jobStages.js";
 
 export const localDay = (ts) => new Date(ts).toLocaleDateString("en-CA"); // YYYY-MM-DD on this device
@@ -63,3 +64,74 @@ export function stageTimes(log, [from, to]) {
   const known = rows.filter((r) => r.avg !== null).sort((a, b) => b.avg - a.avg);
   return { rows, slowest: known.length > 1 ? known[0].key : "" };
 }
+
+// ── Daily and weekly report ──────────────────────────────────────────────
+const DAY = 864e5;
+export const dayStart = (ymd) => new Date(`${ymd}T00:00:00`);
+export const addDays = (ymd, n) => { const d = dayStart(ymd); d.setDate(d.getDate() + n); return localDay(d); };
+export const mondayOf = (ymd) => addDays(ymd, -((dayStart(ymd).getDay() + 6) % 7));
+// First day and the day after the last one, as YYYY-MM-DD
+export const reportSpan = (kind, ymd) => (kind === "week" ? [mondayOf(ymd), addDays(mondayOf(ymd), 7)] : [ymd, addDays(ymd, 1)]);
+
+const ms = (ts) => new Date(ts).getTime();
+const openedAt = (job) => { const m = /-(\d{13})(-|$)/.exec(job.id || ""); return m ? +m[1] : ms(job.created_at || job.date_in); };
+
+// Jobs finished between two times, each once, with how long they took since the job card was opened.
+// A job that was put back to work before the end of the period does not count.
+export function finishedJobs(log, jobs, from, to) {
+  const byId = new Map(jobs.map((j) => [j.id, j])), done = new Map(), back = new Map();
+  log.forEach((r) => {
+    const at = ms(r.entered_at);
+    if (at >= to) return;
+    if (r.stage === "done" && r.backfilled) return;
+    const m = r.stage === "done" ? done : back;
+    m.set(r.job_id, Math.max(at, m.get(r.job_id) || 0));
+  });
+  return [...done].flatMap(([id, at]) => {
+    const job = byId.get(id);
+    return job && !job.is_cancelled && at >= from && !(back.get(id) > at) ? [{ job, took: Math.max(0, at - openedAt(job)) }] : [];
+  });
+}
+
+// Cars that were in the workshop and not finished at a moment in the past
+export const openAt = (log, at) => new Set(log.filter((r) => r.stage !== "done" && ms(r.entered_at) < at && (!r.left_at || ms(r.left_at) >= at)).map((r) => r.job_id)).size;
+
+// What customers still owed at the end of a day (day = YYYY-MM-DD)
+export function owedOn(day, invoices, log) {
+  const later = new Map(); // paid after that day; a payment without a date counts as already paid
+  log.forEach((p) => { if (String(p.paid_on).slice(0, 10) > day) later.set(p.invoice_id, (later.get(p.invoice_id) || 0) + (+p.amount || 0)); });
+  return invoices.filter((i) => madeOn(i) <= day).reduce((s, i) => s + balanceOf({ total: i.total, paid_amount: (+i.paid_amount || 0) - (later.get(i.id) || 0) }), 0);
+}
+
+// Gross profit per invoice: the invoice without VAT, minus what the parts cost, minus the technician pay that was recorded.
+export function invoiceProfit(invoices, { jobs, jobItems, pays }) {
+  const group = (list) => { const m = new Map(); list.forEach((x) => { if (m.has(x.job_id)) m.get(x.job_id).push(x); else m.set(x.job_id, [x]); }); return m; };
+  const jobById = new Map(jobs.map((j) => [j.id, j])), items = group(jobItems), pay = group(pays);
+  return invoices.map((inv) => {
+    const job = jobById.get(inv.job_id) || null, lines = billItems(job, items.get(inv.job_id));
+    const parts = lines.filter((i) => i.type !== "labour");
+    const revenue = (+inv.total || 0) - (+inv.tax || 0);
+    const partsCost = parts.reduce((s, i) => s + (+i.cost_price || 0) * (+i.qty || 1), 0);
+    const labourCost = (pay.get(inv.job_id) || []).reduce((s, p) => s + (+p.pay || 0), 0);
+    // A part that was sold but has no cost price makes the profit look better than it is
+    const noCost = parts.filter((i) => (+i.total || +i.unit_price) > 0 && !(+i.cost_price > 0)).length;
+    const profit = revenue - partsCost - labourCost;
+    return { inv, job, revenue, partsCost, labourCost, noCost, profit, margin: revenue > 0 ? (profit / revenue) * 100 : 0 };
+  });
+}
+export const sumProfit = (rows) => rows.reduce((s, r) => ({ revenue: s.revenue + r.revenue, partsCost: s.partsCost + r.partsCost, labourCost: s.labourCost + r.labourCost, profit: s.profit + r.profit }), { revenue: 0, partsCost: 0, labourCost: 0, profit: 0 });
+
+// When the reports are ready; the owner can change it (workshop_profiles.report_times, docs/ws_phase4.sql)
+export const REPORT_TIMES = { daily: "17:00", weekly_day: 6, weekly: "17:00" };
+export const reportTimes = (profile) => ({ ...REPORT_TIMES, ...(profile?.report_times || {}) });
+
+// The newest daily and weekly report that are ready now. There is no daily one for a Sunday.
+export function readyReports(times, now = new Date()) {
+  const today = localDay(now), hm = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  let day = hm >= times.daily ? today : addDays(today, -1);
+  if (dayStart(day).getDay() === 0) day = addDays(day, -1);
+  let end = hm >= times.weekly ? today : addDays(today, -1);
+  while (dayStart(end).getDay() !== +times.weekly_day) end = addDays(end, -1);
+  return { day, week: mondayOf(end) };
+}
+export const LOG_BACK = 90 * DAY; // earlier stays of the same car count in the waiting times

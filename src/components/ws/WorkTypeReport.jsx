@@ -1,6 +1,7 @@
 // Workshop report: what each type of work (work group) brings in. Uses the work_group set on job items.
 import { useState } from "react";
 import { fmtAmt } from "../../lib/helpers.js";
+import { madeOn } from "../../lib/reports.js";
 
 const PERIODS = [["month", "This month"], ["last", "Last month"], ["90", "Last 90 days"], ["all", "All time"]];
 const monthKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
@@ -12,14 +13,13 @@ export function WorkTypeReport({ jobs = [], jobItems = [], invoices = [] }) {
   const thisM = monthKey(now);
   const lastM = monthKey(new Date(now.getFullYear(), now.getMonth() - 1, 1));
   const since = new Date(now.getTime() - 90 * 86400000).toISOString().slice(0, 10);
-  const inPeriod = (j) => {
-    const d = j.date_in || "";
+  const inPeriod = (d) => {
     return period === "all" || (period === "month" && d.startsWith(thisM)) || (period === "last" && d.startsWith(lastM)) || (period === "90" && d >= since);
   };
 
   // Only jobs that have been invoiced count as work done and billed.
-  const invoiced = new Set(invoices.map((i) => i.job_id));
-  const jobOk = new Set(jobs.filter((j) => invoiced.has(j.id) && inPeriod(j)).map((j) => j.id));
+  const madeDay = new Map(invoices.map((i) => [i.job_id, madeOn(i)])); // counted on the day the invoice was made, like the monthly table
+  const jobOk = new Set(jobs.filter((j) => madeDay.has(j.id) && inPeriod(madeDay.get(j.id))).map((j) => j.id));
   const rows = {};
   jobItems.forEach((it) => {
     if (!jobOk.has(it.job_id)) return;
@@ -63,7 +63,7 @@ export function WorkTypeReport({ jobs = [], jobItems = [], invoices = [] }) {
           </table>
         )}
       <div style={{ padding: "8px 14px", fontSize: 11, color: "var(--text3)", borderTop: "1px solid var(--border)" }}>
-        Invoiced jobs only, by the date the car came in. A job can appear in several work types. Profit = total minus the cost of parts.
+        Invoiced jobs only, by the day the invoice was made. A job can appear in several work types. Profit = total minus the cost of parts.
       </div>
     </div>
   );

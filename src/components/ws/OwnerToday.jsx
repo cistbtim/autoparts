@@ -6,7 +6,9 @@ import { lastUpdates, openJobs } from "../../lib/jobActivity.js";
 import { overdueDays, stageLimit } from "../../lib/jobQueue.js";
 import { JOB_MSG_TABLE } from "../../lib/jobMessages.js";
 import { STAGES, stageDef, stageLabelKey, stageOf } from "../../lib/jobStages.js";
+import { balanceOf, madeOn, receivedRows } from "../../lib/reports.js";
 import { CarThumb } from "./CarThumb.jsx";
+import { OwnerBoard } from "./OwnerBoard.jsx";
 import { carPhotos } from "./wsUtil.js";
 
 const DAY = 864e5;
@@ -17,9 +19,6 @@ const plain = { padding: 0, border: "none", background: "none", fontFamily: "inh
 const big = { fontFamily: "Rajdhani,sans-serif", fontWeight: 700, fontSize: 28, lineHeight: 1.2, fontVariantNumeric: "tabular-nums" };
 const label = { fontSize: 12, fontWeight: 700, color: "var(--text2)" };
 
-const localDay = (ts) => new Date(ts).toLocaleDateString("en-CA"); // YYYY-MM-DD
-// The day an invoice was made. Its invoice_date is often the day the car came in, so the time inside the id comes first.
-const madeOn = (inv) => { const m = /-(\d{13})(-|$)/.exec(inv.id || ""); return m ? localDay(+m[1]) : String(inv.invoice_date || "").slice(0, 10); };
 const mechOf = (job) => (job.assigned_to || job.mechanic || "").trim();
 
 // Top of the owner's start page: cars nobody has touched, and today's money (owner login only).
@@ -81,16 +80,12 @@ export function OwnerToday({ wsId, isOwner, jobs, invoices, quotes, requests, su
   }, [x, jobs, invoices, quotes, requests, supplierQuotes, replies, full, limit, now]);
 
   const money = useMemo(() => {
-    const isToday = (d) => String(d || "").slice(0, 10) === today;
     const sum = (list, f) => list.reduce((s, r) => s + (+f(r) || 0), 0);
-    // Without the payment log only the running total and the last payment date are known
-    const paid = x?.payments ? sum(x.payments, (p) => p.amount) : sum(invoices.filter((i) => isToday(i.payment_date)), (i) => i.paid_amount);
-    // A deposit sits on the quotation, or on the job, until it becomes the first payment on the invoice
-    const moved = new Set(invoices.filter((i) => +i.paid_amount > 0).map((i) => i.job_id));
-    const deposits = sum(quotes.filter((q) => isToday(q.deposit_date) && !moved.has(q.job_id)), (q) => q.deposit_paid) + sum(jobs.filter((j) => isToday(j.deposit_date) && !moved.has(j.id)), (j) => j.deposit_paid);
+    // The payment log read here holds only today
+    const received = receivedRows({ log: x?.payments ? x.payments.map((p) => ({ ...p, paid_on: today })) : null, invoices, quotes, jobs });
     const made = invoices.filter((i) => madeOn(i) === today);
-    const owing = invoices.map((i) => (+i.total || 0) - (+i.paid_amount || 0)).filter((b) => b > 0.005);
-    return { received: paid + deposits, invoiced: sum(made, (i) => i.total), made: made.length, owed: sum(owing, (b) => b), owing: owing.length };
+    const owing = invoices.map(balanceOf).filter(Boolean);
+    return { received: sum(received.filter((r) => r.day === today), (r) => r.amount), invoiced: sum(made, (i) => i.total), made: made.length, owed: sum(owing, (b) => b), owing: owing.length };
   }, [x, jobs, invoices, quotes, today]);
 
   const stages = STAGES.map((s) => ({ key: s.key, n: stuck.filter((r) => r.st === s.key).length })).filter((s) => s.n);
@@ -128,7 +123,7 @@ export function OwnerToday({ wsId, isOwner, jobs, invoices, quotes, requests, su
     );
   };
 
-  return (
+  return (<>
     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,300px),1fr))", gap: 12, marginBottom: 16, alignItems: "start" }}>
       <section style={card} aria-label={tk("odStuck")}>
         <button type="button" style={{ ...plain, display: "block", width: "100%" }} disabled={!stuck.length} onClick={() => open("")}>
@@ -180,7 +175,8 @@ export function OwnerToday({ wsId, isOwner, jobs, invoices, quotes, requests, su
           {!shown.length && <p style={{ fontSize: 13, color: "var(--text3)" }}>{waiting ? tk("edLoading") : tk("odNone")}</p>}
         </Overlay>
       )}
-      {photos && <ImgLightbox urls={photos} onClose={() => setPhotos(null)} />}
     </div>
-  );
+    <OwnerBoard jobs={jobs} invoices={invoices} wsVehicles={wsVehicles} profile={profile} full={full} backfilled={x?.backfilled} waiting={waiting} now={now} onOpenJob={onOpenJob} onPhotos={setPhotos} />
+    {photos && <ImgLightbox urls={photos} onClose={() => setPhotos(null)} />}
+  </>);
 }

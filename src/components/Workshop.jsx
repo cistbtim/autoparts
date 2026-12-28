@@ -40,6 +40,8 @@ import { HelpIcon } from "./HelpIcon.jsx";
 import { WsServiceRemindersPage, JobReminderCard } from "./ws/ServiceReminders.jsx";
 import { JobTimeProfitCard, WsPerformanceReport } from "./ws/TimeProfit.jsx";
 import { WorkTypeReport } from "./ws/WorkTypeReport.jsx";
+import { MonthlyMoney, StageTimes } from "./ws/OwnerReports.jsx";
+import { madeOn } from "../lib/reports.js";
 import { JobMessagesCard, JobControlStrip } from "./ws/JobMessages.jsx";
 import { useMileageCheck } from "./ws/MileageCheck.jsx";
 import { WorkTimerPage } from "./ws/WorkTimer.jsx";
@@ -2904,7 +2906,7 @@ ${inv&&showMoney?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>$
         const thisMonth=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}`;
         const lastMonth=new Date(now.getFullYear(),now.getMonth()-1,1);
         const jobsThisMonth=jobs.filter(j=>(j.date_in||"").startsWith(thisMonth));
-        const invThisMonth=invoices.filter(i=>(i.invoice_date||"").startsWith(thisMonth));
+        const invThisMonth=invoices.filter(i=>madeOn(i).startsWith(thisMonth));
         const revThisMonth=invThisMonth.reduce((s,i)=>s+(+i.total||0),0);
         // Status breakdown
         const byStatus=["Pending","Checkup","In Progress","Quoting","Ordered","Done","Delivered"].map(s=>([s,jobs.filter(j=>j.status===s&&!j.is_cancelled).length]));
@@ -2941,6 +2943,7 @@ ${inv&&showMoney?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>$
             wsVehicles={wsVehicles} profile={wsProfile} full={isFullFlow(wsProfile)} loading={jobsLoading} today={todayYmd()} fmt={fmt} wsLocked={wsLocked}
             listOpen={stuckOpen} setListOpen={setStuckOpen} onSaveDays={n=>onSaveWsProfile({stuck_days:n})}
             onOpenJob={openFromReport} onShowOwing={()=>setOutstandingOpen(true)} onRefresh={onRefreshDash}/>}
+          {wsId&&<StageTimes wsId={wsId} jobs={jobs} full={isFullFlow(wsProfile)} onOpenJob={openFromReport}/>}
           <JobControlStrip wsId={wsId} jobs={jobs} me={wsMe} today={todayYmd()} onOpenJob={openFromReport}/>
           <div style={{display:"flex",gap:8,marginBottom:12,flexWrap:"wrap"}}>
             {onGoBackFromReport&&<button className="btn btn-ghost" style={{fontWeight:700}} onClick={onGoBackFromReport}>← Back</button>}
@@ -3037,38 +3040,7 @@ ${inv&&showMoney?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>$
             </div>
           </div>
           {/* Monthly table */}
-          {(()=>{
-            const monthMap={};
-            invoices.forEach(inv=>{
-              const m=(inv.invoice_date||"").slice(0,7);
-              if(!m) return;
-              if(!monthMap[m]) monthMap[m]={month:m,count:0,revenue:0,paid:0};
-              monthMap[m].count++;
-              monthMap[m].revenue+=(+inv.total||0);
-              monthMap[m].paid+=(+inv.paid_amount||0);
-            });
-            const months=Object.values(monthMap).sort((a,b)=>b.month.localeCompare(a.month)).slice(0,12);
-            if(!months.length) return null;
-            return (
-              <div className="card" style={{overflow:"auto",marginTop:14}}>
-                <div style={{padding:"10px 14px",fontWeight:700,fontSize:13,borderBottom:"1px solid var(--border)"}}>📅 Monthly Revenue</div>
-                <table className="tbl" style={{width:"100%"}}>
-                  <thead><tr><th>Month</th><th style={{textAlign:"right"}}>Invoices</th><th style={{textAlign:"right"}}>Revenue</th><th style={{textAlign:"right"}}>Collected</th><th style={{textAlign:"right"}}>Outstanding</th></tr></thead>
-                  <tbody>
-                    {months.map(m=>(
-                      <tr key={m.month}>
-                        <td style={{fontWeight:m.month===thisMonth?700:400,color:m.month===thisMonth?"var(--accent)":"inherit"}}>{m.month}{m.month===thisMonth?" ⬅ current":""}</td>
-                        <td style={{textAlign:"right"}}>{m.count}</td>
-                        <td style={{textAlign:"right",fontFamily:"Rajdhani,sans-serif",fontWeight:700}}>{fmt(m.revenue)}</td>
-                        <td style={{textAlign:"right",color:"var(--green)",fontFamily:"Rajdhani,sans-serif"}}>{fmt(m.paid)}</td>
-                        <td style={{textAlign:"right",color:m.revenue-m.paid>0?"var(--red)":"var(--green)",fontFamily:"Rajdhani,sans-serif"}}>{fmt(m.revenue-m.paid)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            );
-          })()}
+          <MonthlyMoney wsId={wsId} invoices={invoices} quotes={quotes} jobs={jobs} thisMonth={thisMonth} fmt={fmt}/>
           <WorkTypeReport jobs={jobs} jobItems={jobItems} invoices={invoices}/>
           <WsPerformanceReport wsId={wsId} jobs={jobs} jobItems={jobItems}/>
         </>);

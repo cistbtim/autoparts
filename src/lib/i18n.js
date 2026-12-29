@@ -496,6 +496,7 @@ export const T = {
     wfLiteHint: "One person runs everything: new job, supplier prices, quotation, customer, repair, done.",
     wfFullHint: "All 8 stages with separate roles: inspection, estimator and repair.",
     wfNote: "You can switch at any time. No job is lost or changed.",
+    rcDays: "Received per day, 14 days", rcWeeks: "Invoiced and received per week, 8 weeks", rcMonths: "Invoiced and received per month", rcOwedMonths: "Not paid yet, by the month of the invoice", rcFew: "Not enough data yet for a chart.", rcLongest: "The cars that stayed longest", rcHours: "Hours worked", rcLabour: "Labour value", rcBestLosing: "The best 10, and up to 10 jobs that lost money.", rcProfit: "profit {v}", rcTop10: "The chart shows the 10 biggest. The table shows all.", rcPaid: "Paid", rcPaidOf: "{p} of {v} paid. Still owed: {o}.",
     jhTitle: "History", jhAll: "All", jhPaid: "Paid", jhCancelled: "Cancelled", jhUnpaid: "Not paid", jhAllYears: "All years",
     jhSearch: "Search all years: plate, customer, car", jhClear: "Clear search", jhNoMatch: "No job card matches in any year.", jhNone: "No job cards here.",
     ssLinkOnSend: "The price link is added when you send or copy the message.", ssExVat: "({price} excl. VAT)",

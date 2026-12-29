@@ -41,6 +41,7 @@ import { WsServiceRemindersPage, JobReminderCard } from "./ws/ServiceReminders.j
 import { JobTimeProfitCard, WsPerformanceReport } from "./ws/TimeProfit.jsx";
 import { WorkTypeReport } from "./ws/WorkTypeReport.jsx";
 import { MonthlyMoney, StageTimes } from "./ws/OwnerReports.jsx";
+import { BarRows, Meter } from "./ws/Charts.jsx";
 import { madeOn } from "../lib/reports.js";
 import { PushButton } from "./ws/PushSetup.jsx";
 import { DayWeekReport, ReportReady } from "./ws/DayWeekReport.jsx";
@@ -2863,6 +2864,12 @@ ${inv&&showMoney?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>$
                 </div>
               ))}
             </div>
+            {totalBilled>0&&(
+              <div className="card" style={{padding:"12px 14px",marginBottom:14}}>
+                <Meter label={tk("rcPaid")} text={`${Math.round(totalPaidC/totalBilled*100)}%`} value={totalPaidC} max={totalBilled} color="var(--chart-received)"
+                  note={tk("rcPaidOf").replace("{p}",fmt(totalPaidC)).replace("{v}",fmt(totalBilled)).replace("{o}",fmt(Math.max(0,outstanding)))}/>
+              </div>
+            )}
             {/* Jobs history */}
             {scJobs.length>0&&(
               <div className="card" style={{overflow:"auto",marginBottom:14}}>
@@ -2931,12 +2938,11 @@ ${inv&&showMoney?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>$
         const cancelledCnt=jobs.filter(j=>j.is_cancelled).length;
         if(cancelledCnt) byStatus.push(["Cancelled",cancelledCnt]);
         // Licence renewals submitted by this workshop, by status
-        const RENEWAL_STATUS_COLOR={pending:"var(--yellow)",submitted:"var(--blue)",completed:"var(--green)",cancelled:"var(--red)"};
         const renewalsByStatus=["pending","submitted","completed","cancelled"].map(s=>([s,wsLicenceRenewals.filter(r=>(r.status||"pending")===s).length]));
         // Top customers by revenue
         const custRev={};
         invoices.forEach(inv=>{ const k=inv.invoice_customer||"Unknown"; custRev[k]=(custRev[k]||0)+(+inv.total||0); });
-        const topCust=Object.entries(custRev).sort((a,b)=>b[1]-a[1]).slice(0,5);
+        const topCust=Object.entries(custRev).sort((a,b)=>b[1]-a[1]).slice(0,10);
 
         // Time-saved stat card — mirrors the workshop_job_cycle_hours DB view's
         // filter/median logic client-side (reopen_count=0, closed_at set, not backfilled).
@@ -3019,41 +3025,19 @@ ${inv&&showMoney?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>$
             {/* Job status breakdown */}
             <div className="card" style={{padding:14}}>
               <div style={{fontWeight:700,marginBottom:12,fontSize:13}}>📊 Jobs by Status</div>
-              {byStatus.map(([s,cnt])=>(
-                <div key={s} style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
-                  <span className="badge" style={{background:ST_BG[s]||"var(--surface2)",color:ST_COLOR[s]||"var(--text3)",fontSize:12}}>{s}</span>
-                  <div style={{flex:1,margin:"0 10px",height:6,background:"var(--surface2)",borderRadius:3,overflow:"hidden"}}>
-                    <div style={{width:`${jobs.length?cnt/jobs.length*100:0}%`,height:"100%",background:ST_COLOR[s]||"var(--text3)",borderRadius:3}}/>
-                  </div>
-                  <span style={{fontWeight:700,minWidth:24,textAlign:"right"}}>{cnt}</span>
-                </div>
-              ))}
+              <BarRows color="var(--chart-count)" rows={byStatus.map(([s,cnt])=>({key:s,label:s,value:cnt,text:cnt}))}/>
             </div>
             {/* Top customers */}
             <div className="card" style={{padding:14}}>
               <div style={{fontWeight:700,marginBottom:12,fontSize:13}}>🏆 Top Customers by Revenue</div>
               {topCust.length===0&&<div style={{color:"var(--text3)",fontSize:13}}>No invoices yet</div>}
-              {topCust.map(([name,rev],i)=>(
-                <div key={name} style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8,fontSize:13}}>
-                  <span style={{color:"var(--text3)",marginRight:8,minWidth:18}}>#{i+1}</span>
-                  <span style={{flex:1,fontWeight:i===0?700:400,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{name}</span>
-                  <span style={{fontWeight:700,fontFamily:"Rajdhani,sans-serif",color:"var(--accent)",marginLeft:8}}>{fmt(rev)}</span>
-                </div>
-              ))}
+              <BarRows color="var(--chart-invoiced)" rows={topCust.map(([name,rev],i)=>({key:name,label:`#${i+1} ${name}`,value:rev,text:fmt(rev)}))}/>
             </div>
             {/* Licence renewals submitted by this workshop, by status */}
             <div className="card" style={{padding:14}}>
               <div style={{fontWeight:700,marginBottom:12,fontSize:13}}>🪪 Renewals by Status</div>
               {wsLicenceRenewals.length===0&&<div style={{color:"var(--text3)",fontSize:13}}>No renewals submitted yet</div>}
-              {wsLicenceRenewals.length>0&&renewalsByStatus.map(([s,cnt])=>(
-                <div key={s} style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
-                  <span className="badge" style={{background:`${RENEWAL_STATUS_COLOR[s]}20`,color:RENEWAL_STATUS_COLOR[s],fontSize:12,textTransform:"capitalize"}}>{s}</span>
-                  <div style={{flex:1,margin:"0 10px",height:6,background:"var(--surface2)",borderRadius:3,overflow:"hidden"}}>
-                    <div style={{width:`${wsLicenceRenewals.length?cnt/wsLicenceRenewals.length*100:0}%`,height:"100%",background:RENEWAL_STATUS_COLOR[s],borderRadius:3}}/>
-                  </div>
-                  <span style={{fontWeight:700,minWidth:24,textAlign:"right"}}>{cnt}</span>
-                </div>
-              ))}
+              {wsLicenceRenewals.length>0&&<BarRows color="var(--chart-count)" rows={renewalsByStatus.map(([s,cnt])=>({key:s,label:<span style={{textTransform:"capitalize"}}>{s}</span>,value:cnt,text:cnt}))}/>}
             </div>
           </div>
           {/* Monthly table */}

@@ -7,6 +7,7 @@ import { fmtStay, stageLabelKey } from "../../lib/jobStages.js";
 import { goalAlerts } from "../../lib/monthGoal.js";
 import { openMonthPage, readSeen, saveSeen, takeWanted, wantReport } from "../../lib/reportReady.js";
 import { LOG_BACK, addDays, balanceOf, dayStart, finishedJobs, invoiceProfit, madeOn, mondayOf, openAt, owedOn, readyReports, receivedRows, reportSpan, reportTimes, stageTimes, sumProfit } from "../../lib/reports.js";
+import { ColumnChart, SplitBar } from "./Charts.jsx";
 
 const box = { background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 14, padding: 14, marginBottom: 16 };
 const num = { fontFamily: "Rajdhani,sans-serif", fontWeight: 700, fontVariantNumeric: "tabular-nums" };
@@ -65,9 +66,16 @@ export function DayWeekReport({ wsId, jobs, jobItems, invoices, quotes, full, to
     return () => { live = false; };
   }, [ws, paid]);
 
+  const received = useMemo(() => (money ? receivedRows({ log: money.payments, invoices, quotes, jobs }) : null), [money, invoices, quotes, jobs]);
+  // The 14 days up to this one, or the 8 weeks up to this one
+  const bars = useMemo(() => {
+    if (!received) return null;
+    const within = (list, day, f, a, b) => total(list.filter((x) => day(x) >= a && day(x) < b), f), got = (a, b) => within(received, (r) => r.day, (r) => r.amount, a, b);
+    if (!week) return Array.from({ length: 14 }, (_, i) => { const d = addDays(first, i - 13); return { key: d, label: dayText(d), short: String(+d.slice(8)), values: [got(d, addDays(d, 1))] }; });
+    return Array.from({ length: 8 }, (_, i) => { const a = addDays(first, (i - 7) * 7), b = addDays(a, 7); return { key: a, label: `${a} – ${addDays(b, -1)}`, short: `${+a.slice(8)}/${+a.slice(5, 7)}`, values: [within(invoices, madeOn, (x) => x.total, a, b), got(a, b)] }; });
+  }, [received, invoices, first, week]);
   const figures = useMemo(() => {
-    if (!log || !money) return null;
-    const received = receivedRows({ log: money.payments, invoices, quotes, jobs });
+    if (!log || !received) return null;
     return (a, b) => { // days a up to, not including, b
       const from = dayStart(a).getTime(), to = dayStart(b).getTime(), now = b > today, inside = (d) => d >= a && d < b;
       const done = from >= log.start ? finishedJobs(log.rows, jobs, from, to) : null;
@@ -79,7 +87,7 @@ export function DayWeekReport({ wsId, jobs, jobItems, invoices, quotes, full, to
         owed: now ? total(invoices, balanceOf) : money.payments ? owedOn(addDays(b, -1), invoices, money.payments) : null,
       };
     };
-  }, [log, money, invoices, quotes, jobs, today]);
+  }, [log, received, money, invoices, jobs, today]);
   const cur = figures?.(first, end), prev = week ? figures?.(prevFirst, first) : null;
   const profitOf = (made) => { const rows = invoiceProfit(made, { jobs, jobItems, pays: money.pays }); return { rows, ...sumProfit(rows) }; };
   const profit = week && cur ? profitOf(cur.made) : null, before = prev ? profitOf(prev.made) : null;
@@ -99,6 +107,8 @@ export function DayWeekReport({ wsId, jobs, jobItems, invoices, quotes, full, to
       </Tag>
     );
   };
+  const split = profit && profit.revenue > 0 && profit.profit >= 0; // a loss is no part of a whole: then only the figures
+  const dot = (c) => split && <span aria-hidden="true" style={{ display: "inline-block", width: 10, height: 10, borderRadius: 3, marginRight: 8, background: `var(--chart-${c})` }} />;
   const vs = (f) => (prev ? f(prev) : undefined);
   const count = (x) => (x.done ? x.done.length : null);
   const line = (label, value, style) => <div style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "4px 0", fontSize: 13, ...style }}><span>{label}</span><span style={num}>{value}</span></div>;
@@ -125,12 +135,20 @@ export function DayWeekReport({ wsId, jobs, jobItems, invoices, quotes, full, to
         {tile(tk("omOwed"), cur && (cur.owed === null ? null : fmt(cur.owed)), { color: cur?.owed ? "var(--red)" : undefined, was: vs((p) => (p.owed === null ? null : fmt(p.owed))), onClick: cur?.owed && end > today ? onShowOwing : undefined })}
       </div>
 
+      {bars && !wait && (
+        <div style={{ marginTop: 14 }}>
+          <b style={{ fontSize: 13 }}>{tk(week ? "rcWeeks" : "rcDays")}</b>
+          <ColumnChart key={`${kind}${first}`} label={tk(week ? "rcWeeks" : "rcDays")} fmt={fmt} points={bars}
+            series={week ? [{ label: tk("omInvoiced"), color: "var(--chart-invoiced)" }, { label: tk("omReceived"), color: "var(--chart-received)" }] : [{ label: tk("omReceived"), color: "var(--accent)", rest: "var(--chart-rest)" }]} />
+        </div>
+      )}
       {profit && !wait && (
         <div style={{ marginTop: 14, borderTop: "1px solid var(--border)", paddingTop: 10 }}>
+          {split && <SplitBar list={false} parts={[["drParts", profit.partsCost, "parts"], ["drPay", profit.labourCost, "pay"], ["drProfit", profit.profit, "profit"]].map(([k, v, c]) => ({ key: k, label: tk(k), value: v, text: fmt(v), color: `var(--chart-${c})` }))} />}
           {line(tk("drRevenue").replace("{n}", profit.rows.length), fmt(profit.revenue))}
-          {line(tk("drParts"), `– ${fmt(profit.partsCost)}`)}
-          {line(tk("drPay"), `– ${fmt(profit.labourCost)}`)}
-          {line(<b>{tk("drProfit")}</b>, <span style={{ fontSize: 18, color: profit.profit >= 0 ? "var(--green)" : "var(--red)" }}>{fmt(profit.profit)}{profit.revenue > 0 ? ` (${Math.round((profit.profit / profit.revenue) * 100)}%)` : ""}</span>, { borderTop: "1px solid var(--border)", marginTop: 4, paddingTop: 8 })}
+          {line(<>{dot("parts")}{tk("drParts")}</>, `– ${fmt(profit.partsCost)}`)}
+          {line(<>{dot("pay")}{tk("drPay")}</>, `– ${fmt(profit.labourCost)}`)}
+          {line(<b>{dot("profit")}{tk("drProfit")}</b>, <span style={{ fontSize: 18, color: profit.profit >= 0 ? "var(--green)" : "var(--red)" }}>{fmt(profit.profit)}{profit.revenue > 0 ? ` (${Math.round((profit.profit / profit.revenue) * 100)}%)` : ""}</span>, { borderTop: "1px solid var(--border)", marginTop: 4, paddingTop: 8 })}
           <span style={{ display: "block", textAlign: "right", fontSize: 12, color: "var(--text3)" }}>{tk("drBefore").replace("{v}", fmt(before.profit))}</span>
           {missing.length > 0 && <button type="button" className="btn btn-ghost btn-sm" style={{ marginTop: 8, whiteSpace: "normal", textAlign: "left", color: "var(--red)", borderColor: "var(--red)" }} onClick={() => setListOpen(true)}>⚠️ {tk("drMissing").replace("{n}", missing.length)} ›</button>}
         </div>

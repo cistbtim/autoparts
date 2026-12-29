@@ -32,6 +32,20 @@ export function moneyByMonth(invoices, received) {
   return [...months.values()].sort((a, b) => b.month.localeCompare(a.month));
 }
 
+// The last months in a row, oldest first, for the charts: a month without money is 0, and months before the first record are left out
+export function monthsInRow(rows, thisMonth, n = 12) {
+  const by = new Map(rows.map((r) => [r.month, r])), first = rows.reduce((a, r) => (r.month && r.month < a ? r.month : a), thisMonth);
+  const [y, m] = thisMonth.split("-").map(Number);
+  return Array.from({ length: n }, (_, i) => localDay(new Date(y, m - n + i, 1)).slice(0, 7)).filter((k) => k >= first)
+    .map((month) => by.get(month) || { month, count: 0, invoiced: 0, received: 0, owed: 0 });
+}
+
+// Jobs for the profit chart, from a list with the best first: the best ones and the ones that lost money, not only the good news
+export function bestAndLosing(rows, profitOf, n = 10) {
+  const best = rows.slice(0, n);
+  return [...best, ...rows.slice(n).filter((r) => profitOf(r) < 0).slice(-n)];
+}
+
 // [start, end) of a period in local time. A week runs from Monday to Sunday.
 export function periodRange(key, now = new Date()) {
   const y = now.getFullYear(), m = now.getMonth(), monday = now.getDate() - ((now.getDay() + 6) % 7);
@@ -59,7 +73,7 @@ export function stageTimes(log, [from, to]) {
   const inPeriod = [...cars.values()].filter((c) => c.last >= from.getTime());
   const rows = STAGES.map((s) => {
     const list = inPeriod.filter((c) => c.stage === s.key).sort((a, b) => b.ms - a.ms);
-    return { key: s.key, color: s.color, cars: list.length, longest: list[0] || null, avg: list.length >= MIN_CARS ? list.reduce((t, c) => t + c.ms, 0) / list.length : null };
+    return { key: s.key, color: s.color, cars: list.length, longest: list[0] || null, top: list.slice(0, 10), avg: list.length >= MIN_CARS ? list.reduce((t, c) => t + c.ms, 0) / list.length : null };
   }).filter((r) => r.cars);
   const known = rows.filter((r) => r.avg !== null).sort((a, b) => b.avg - a.avg);
   return { rows, slowest: known.length > 1 ? known[0].key : "" };

@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "../../lib/api.js";
 import { tk } from "../../lib/i18n.js";
 import { fmtStay, stageLabelKey } from "../../lib/jobStages.js";
-import { MIN_CARS, moneyByMonth, periodRange, receivedRows, stageTimes } from "../../lib/reports.js";
+import { MIN_CARS, moneyByMonth, monthsInRow, periodRange, receivedRows, stageTimes } from "../../lib/reports.js";
+import { BarRows, ColumnChart, LineChart } from "./Charts.jsx";
 
 const PERIODS = ["week", "lastWeek", "month", "lastMonth"];
 
@@ -11,6 +12,7 @@ export function StageTimes({ wsId, jobs, full, onOpenJob }) {
   const [period, setPeriod] = useState("week");
   const [log, setLog] = useState(null);
   const [failed, setFailed] = useState(false);
+  const [open, setOpen] = useState("");
   useEffect(() => {
     let live = true;
     const since = new Date(periodRange("lastMonth")[0].getTime() - 90 * 864e5).toISOString(); // earlier stays of the same car count too
@@ -21,7 +23,6 @@ export function StageTimes({ wsId, jobs, full, onOpenJob }) {
   }, [wsId, period]);
   const { rows, slowest } = useMemo(() => stageTimes(log || [], periodRange(period)), [log, period]);
   const jobById = useMemo(() => new Map(jobs.map((j) => [j.id, j])), [jobs]);
-  const max = Math.max(1, ...rows.map((r) => r.avg || 0));
 
   return (
     <section style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 14, padding: 14, marginBottom: 16 }} aria-label={tk("otTitle")}>
@@ -33,26 +34,26 @@ export function StageTimes({ wsId, jobs, full, onOpenJob }) {
       <p style={{ fontSize: 12, color: "var(--text3)", marginBottom: 4 }}>{tk("otHint")}</p>
       {failed && <p style={{ fontSize: 13, color: "var(--red)" }}>{tk("cdLoadFail")}</p>}
       {!failed && !rows.length && <p style={{ fontSize: 13, color: "var(--text3)", padding: "8px 0" }}>{log ? tk("otNone") : tk("edLoading")}</p>}
-      {rows.map((r) => {
-        const job = r.longest && jobById.get(r.longest.jobId), slow = r.key === slowest;
-        return (
-          <div key={r.key} style={{ padding: "10px 0", borderTop: "1px solid var(--border)" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "baseline" }}>
-              <b style={{ fontSize: 14, minWidth: 0 }}>{tk(stageLabelKey(r.key, full))}{slow && <span style={{ color: "var(--red)", fontSize: 12, marginLeft: 8 }}>🐌 {tk("otSlowest")}</span>}</b>
-              {r.avg !== null
-                ? <b style={{ fontFamily: "Rajdhani,sans-serif", fontSize: 18, whiteSpace: "nowrap", color: slow ? "var(--red)" : "var(--text)" }}>{fmtStay(r.avg)}</b>
-                : <span style={{ fontSize: 12, color: "var(--text3)", textAlign: "right" }}>{tk("otFew").replace("{n}", r.cars).replace("{min}", MIN_CARS)}</span>}
-            </div>
-            {r.avg !== null && <div style={{ height: 6, margin: "6px 0", background: "var(--surface2)", borderRadius: 3, overflow: "hidden" }}><div style={{ width: `${Math.max(1, (r.avg / max) * 100)}%`, height: "100%", background: r.color, borderRadius: 3 }} /></div>}
-            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 12px", fontSize: 12, color: "var(--text2)" }}>
-              <span>{tk("otCars").replace("{n}", r.cars)}</span>
-              <button type="button" disabled={!job} onClick={() => onOpenJob(job)} style={{ padding: "6px 0", border: "none", background: "none", fontFamily: "inherit", fontSize: 12, color: job ? "var(--blue)" : "var(--text2)", cursor: job ? "pointer" : "default", textAlign: "left" }}>
-                {tk("otLongest").replace("{t}", fmtStay(r.longest.ms)).replace("{car}", job?.vehicle_reg || r.longest.jobId)}{job ? " ›" : ""}
-              </button>
-            </div>
+      <BarRows rows={rows.map((r) => ({
+        key: r.key, value: r.avg || 0, color: r.color, open: open === r.key, onClick: () => setOpen(open === r.key ? "" : r.key),
+        label: <>{tk(stageLabelKey(r.key, full))}{r.key === slowest && <span style={{ color: "var(--red)", fontSize: 12, marginLeft: 8 }}>🐌 {tk("otSlowest")}</span>}</>,
+        text: r.avg === null ? "–" : fmtStay(r.avg),
+        sub: `${r.avg === null ? tk("otFew").replace("{n}", r.cars).replace("{min}", MIN_CARS) : tk("otCars").replace("{n}", r.cars)} · ${tk("otLongest").replace("{t}", fmtStay(r.longest.ms)).replace("{car}", jobById.get(r.longest.jobId)?.vehicle_reg || r.longest.jobId)}`,
+        detail: (
+          <div style={{ paddingLeft: 12, marginBottom: 8 }}>
+            <span style={{ display: "block", fontSize: 12, color: "var(--text2)", padding: "4px 0" }}>{tk("rcLongest")}</span>
+            {r.top.map((c) => {
+              const job = jobById.get(c.jobId);
+              return (
+                <button key={c.jobId} type="button" disabled={!job} onClick={() => onOpenJob(job)} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, width: "100%", minHeight: 44, padding: "6px 0", border: "none", borderTop: "1px solid var(--border)", background: "none", fontFamily: "inherit", fontSize: 13, color: "var(--text)", textAlign: "left", cursor: job ? "pointer" : "default" }}>
+                  <span style={{ minWidth: 0, overflowWrap: "anywhere" }}><b>{job?.vehicle_reg || c.jobId}</b>{job?.customer_name ? ` · ${job.customer_name}` : ""}</span>
+                  <span style={{ fontFamily: "Rajdhani,sans-serif", fontWeight: 700, fontSize: 15, whiteSpace: "nowrap" }}>{fmtStay(c.ms)}{job ? " ›" : ""}</span>
+                </button>
+              );
+            })}
           </div>
-        );
-      })}
+        ),
+      }))} />
     </section>
   );
 }
@@ -67,16 +68,32 @@ export function MonthlyMoney({ wsId, invoices, quotes, jobs, thisMonth, fmt }) {
       .then((r) => { if (live) setLog(Array.isArray(r) ? r : null); }).catch(() => { if (live) setLog(null); });
     return () => { live = false; };
   }, [wsId, paid]);
-  const months = useMemo(() => moneyByMonth(invoices, receivedRows({ log, invoices, quotes, jobs })).slice(0, 12), [log, invoices, quotes, jobs]);
+  const all = useMemo(() => moneyByMonth(invoices, receivedRows({ log, invoices, quotes, jobs })), [log, invoices, quotes, jobs]), months = all.slice(0, 12);
+  const row = useMemo(() => monthsInRow(all, thisMonth), [all, thisMonth]);
   if (!months.length) return null;
   const num = { textAlign: "right", fontFamily: "Rajdhani,sans-serif" }, right = { textAlign: "right" };
   return (
-    <div className="card" style={{ overflow: "auto", margin: "14px 0" }}>
+    <div className="card" style={{ margin: "14px 0" }}>
       <div style={{ padding: "10px 14px", borderBottom: "1px solid var(--border)" }}>
         <b style={{ fontSize: 13 }}>📅 {tk("omTitle")}</b>
         <span style={{ display: "block", fontSize: 12, color: "var(--text3)", marginTop: 2 }}>{tk("omHint")}</span>
       </div>
-      <table className="tbl" style={{ width: "100%" }}>
+      {log !== undefined && row.length > 0 && (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,340px),1fr))", gap: 16, padding: "10px 14px", borderBottom: "1px solid var(--border)" }}>
+          <div style={{ minWidth: 0 }}>
+            <b style={{ fontSize: 13 }}>{tk("rcMonths")}</b>
+            <ColumnChart label={tk("rcMonths")} fmt={fmt} points={row.map((m) => ({ key: m.month, label: m.month, short: m.month.slice(2), values: [m.invoiced, m.received] }))}
+              series={[{ label: tk("omInvoiced"), color: "var(--chart-invoiced)" }, { label: tk("omReceived"), color: "var(--chart-received)" }]} />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <b style={{ fontSize: 13 }}>{tk("rcOwedMonths")}</b>
+            {row.length > 1
+              ? <LineChart label={tk("rcOwedMonths")} color="var(--chart-owed)" points={row.map((m) => ({ key: m.month, label: m.month, short: m.month.slice(2), value: m.owed, text: fmt(m.owed) }))} />
+              : <p style={{ fontSize: 13, color: "var(--text3)", padding: "8px 0" }}>{tk("rcFew")}</p>}
+          </div>
+        </div>
+      )}
+      <div style={{ overflowX: "auto" }}><table className="tbl" style={{ width: "100%" }}>
         <thead><tr><th>{tk("omMonth")}</th><th style={right}>{tk("omCount")}</th><th style={right}>{tk("omInvoiced")}</th><th style={right}>{tk("omReceived")}</th><th style={right}>{tk("omOwed")}</th></tr></thead>
         <tbody>
           {months.map((m) => (
@@ -89,7 +106,7 @@ export function MonthlyMoney({ wsId, invoices, quotes, jobs, thisMonth, fmt }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
     </div>
   );
 }

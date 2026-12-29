@@ -4,6 +4,7 @@ import { tk } from "../../lib/i18n.js";
 import { openJobs } from "../../lib/jobActivity.js";
 import { longestFirst, overdueDays } from "../../lib/jobQueue.js";
 import { fmtStay, stageLabelKey, stageOf, visibleStages } from "../../lib/jobStages.js";
+import { BarRows } from "./Charts.jsx";
 import { CarThumb } from "./CarThumb.jsx";
 import { carPhotos } from "./wsUtil.js";
 
@@ -36,16 +37,12 @@ export function OwnerBoard({ jobs, invoices, wsVehicles, profile, full, backfill
   return (
     <section style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 14, padding: 14, marginBottom: 16 }} aria-label={tk("obTitle")}>
       <span style={{ display: "block", fontSize: 12, fontWeight: 700, color: "var(--text2)", marginBottom: 10 }}>🚦 {tk("obTitle")}</span>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(min(100%,138px),1fr))", gap: 8 }}>
-        {tiles.map((s) => (
-          <button key={s.key} type="button" disabled={waiting || !s.rows.length} onClick={() => setOpen(s.key)}
-            style={{ ...plain, cursor: s.rows.length ? "pointer" : "default", border: "1px solid var(--border)", borderTop: `3px solid ${s.color}`, borderRadius: 10, padding: "8px 10px", minHeight: 92, display: "flex", flexDirection: "column" }}>
-            <span style={{ fontSize: 12, fontWeight: 600, color: "var(--text2)", lineHeight: 1.25 }}>{label(s.key)}</span>
-            <span style={{ fontFamily: "Rajdhani,sans-serif", fontWeight: 700, fontSize: 26, lineHeight: 1.2, fontVariantNumeric: "tabular-nums", color: s.rows.length ? "var(--text)" : "var(--text3)" }}>{waiting ? "…" : s.rows.length}</span>
-            {!waiting && s.avg !== null && <span style={{ fontSize: 12, color: "var(--text2)" }}>{tk("obAvg").replace("{t}", fmtStay(s.avg))}</span>}
-            {!waiting && s.late > 0 && <b style={{ fontSize: 12, color: "var(--red)" }}>{tk("obLate").replace("{n}", s.late)}</b>}
-          </button>
-        ))}
+      <div style={{ columns: "300px 2", columnGap: 28 }}>
+        <BarRows color="var(--chart-count)" rows={tiles.map((s) => ({
+          key: s.key, label: label(s.key), value: waiting ? 0 : s.rows.length, text: waiting ? "…" : s.rows.length, part: { value: waiting ? 0 : s.late, color: "var(--red)" },
+          onClick: waiting || !s.rows.length ? undefined : () => setOpen(s.key),
+          sub: !waiting && s.rows.length > 0 && <>{s.avg !== null && tk("obAvg").replace("{t}", fmtStay(s.avg))}{s.late > 0 && <b style={{ color: "var(--red)" }}>{s.avg !== null ? " · " : ""}{tk("obLate").replace("{n}", s.late)}</b>}</>,
+        }))} />
       </div>
       {picked && (
         <Overlay onClose={() => setOpen("")} maxWidth={640}>

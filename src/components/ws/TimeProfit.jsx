@@ -1,5 +1,5 @@
 import { billItems } from "../../lib/checkFee.js";
-import { invoiceProfit, madeOn, sumProfit } from "../../lib/reports.js";
+import { bestAndLosing, invoiceProfit, madeOn, sumProfit } from "../../lib/reports.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Overlay, MHead } from "../shared.jsx";
 import { HelpIcon } from "../HelpIcon.jsx";
@@ -9,6 +9,7 @@ import { defaultKind, hasStages, stageOf } from "../../lib/jobStages.js";
 import { tk } from "../../lib/i18n.js";
 import { isPayLock, payLockText } from "../../lib/payLock.js";
 import { SetupNotice } from "./wsSetup.jsx";
+import { BarRows } from "./Charts.jsx";
 import { WorkKind } from "./WorkKind.jsx";
 import { fmtDur, isDbError, isMissingTable, jobFinancials } from "./wsUtil.js";
 
@@ -411,12 +412,20 @@ export function WsPerformanceReport({ wsId, jobs = [], jobItems = [], invoices =
       {missing || payMissing
         ? <SetupNotice what="The mechanic report"/>
         : (
-          <div className="card" style={{ overflow: "auto", marginBottom: 14 }}>
+          <div className="card" style={{ marginBottom: 14 }}>
             <div style={{ padding: "10px 14px", fontWeight: 700, fontSize: 13, borderBottom: "1px solid var(--border)" }}>👷 Mechanics</div>
             {mechanics.length === 0
               ? <div style={{ padding: 20, textAlign: "center", color: "var(--text3)", fontSize: 13 }}>No time or technician pay recorded in this period. Mechanics start a timer from the job screen (⏱), and you record each technician's pay there.</div>
-              : (
-                <table className="tbl" style={{ width: "100%" }}>
+              : (<>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,300px),1fr))", gap: 16, padding: "10px 14px", borderBottom: "1px solid var(--border)" }}>
+                  {[["rcHours", "minutes", fmtDur, "var(--chart-count)"], ["rcLabour", "labour", money, "var(--chart-invoiced)"]].map(([k, f, show, c]) => (
+                    <div key={k} style={{ minWidth: 0 }}>
+                      <b style={{ fontSize: 13 }}>{tk(k)}</b>
+                      <BarRows color={c} rows={[...mechanics].sort((a, b) => b[f] - a[f]).slice(0, 10).map((m) => ({ key: m.name, label: m.name, value: m[f], text: show(m[f]) }))} />
+                    </div>
+                  ))}
+                </div>
+                <div style={{ overflowX: "auto" }}><table className="tbl" style={{ width: "100%" }}>
                   <thead><tr><th>Mechanic</th><th style={th}>Jobs</th><th style={th}>Hours</th><th style={th}>Avg / job</th><th style={th}>Labour value</th><th style={th}>Per hour</th><th style={th}>Pay earned</th></tr></thead>
                   <tbody>
                     {mechanics.map(m => (
@@ -431,17 +440,22 @@ export function WsPerformanceReport({ wsId, jobs = [], jobItems = [], invoices =
                       </tr>
                     ))}
                   </tbody>
-                </table>
-              )}
+                </table></div>
+              </>)}
           </div>
         )}
 
-      <div className="card" style={{ overflow: "auto" }}>
+      <div className="card">
         <div style={{ padding: "10px 14px", fontWeight: 700, fontSize: 13, borderBottom: "1px solid var(--border)" }}>💰 Jobs by profit (best first)</div>
         {profitRows.length === 0
           ? <div style={{ padding: 20, textAlign: "center", color: "var(--text3)", fontSize: 13 }}>No invoices were made in this period.</div>
-          : (
-            <table className="tbl" style={{ width: "100%" }}>
+          : (<>
+            <div style={{ padding: "10px 14px", borderBottom: "1px solid var(--border)" }}>
+              <b style={{ fontSize: 13 }}>{tk("drProfit")}</b>
+              {profitRows.length > 10 && <span style={{ display: "block", fontSize: 12, color: "var(--text2)" }}>{tk("rcBestLosing")}</span>}
+              <BarRows color="var(--chart-profit)" rows={bestAndLosing(profitRows, r => r.f.profit).map(({ j, f }) => ({ key: f.inv.id, label: j.vehicle_reg || j.id, value: f.profit, text: money(f.profit), color: f.profit < 0 ? "var(--red)" : undefined, sub: j.customer_name || "" }))} />
+            </div>
+            <div style={{ overflowX: "auto" }}><table className="tbl" style={{ width: "100%" }}>
               <thead><tr><th>Job</th><th style={th}>Sales</th><th style={th}>Parts cost</th><th style={th}>Tech pay</th><th style={th}>Profit</th><th style={th}>Margin</th></tr></thead>
               <tbody>
                 {profitRows.slice(0, 15).map(({ j, f }) => (
@@ -455,8 +469,8 @@ export function WsPerformanceReport({ wsId, jobs = [], jobItems = [], invoices =
                   </tr>
                 ))}
               </tbody>
-            </table>
-          )}
+            </table></div>
+          </>)}
         {profitRows.length > 15 && <div style={{ padding: "8px 14px", fontSize: 12, color: "var(--text3)" }}>Showing the best 15 of {profitRows.length} jobs.</div>}
         <div style={{ padding: "8px 14px", fontSize: 11, color: "var(--text3)", borderTop: "1px solid var(--border)" }}>Invoiced jobs, by the day the invoice was made. Profit = sales without VAT minus parts cost minus technician pay. Add cost prices to parts and record technician pay on each job for accurate results. ⚠️ marks jobs with parts that have no cost price.</div>
       </div>

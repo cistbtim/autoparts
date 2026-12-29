@@ -23,15 +23,15 @@ export function Meter({ label, text, note, value, max, color, mark }) {
   );
 }
 
-// One whole split into parts, with the list that names every part. parts: [{ key, label, value, text, color }]
-export function SplitBar({ parts }) {
+// One whole split into parts, with the list that names every part. parts: [{ key, label, value, text, color }]; list={false} when the page names them itself
+export function SplitBar({ parts, list = true }) {
   const shown = parts.filter((p) => p.value > 0);
   return (
     <div>
       <div style={{ display: "flex", gap: 2, height: 12, marginBottom: 6 }} aria-hidden="true">
         {shown.map((p) => <span key={p.key} title={`${p.label}: ${p.text}`} style={{ flex: `${p.value} 1 0`, minWidth: 3, background: p.color, borderRadius: 3 }} />)}
       </div>
-      {parts.map((p) => (
+      {list && parts.map((p) => (
         <div key={p.key} style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0", fontSize: 13 }}>
           <span aria-hidden="true" style={{ width: 12, height: 12, borderRadius: 3, background: p.color, flexShrink: 0 }} />
           <span style={{ flex: 1, minWidth: 0 }}>{p.label}</span><span style={{ ...num, fontSize: 15, textAlign: "right" }}>{p.text}</span>
@@ -41,19 +41,28 @@ export function SplitBar({ parts }) {
   );
 }
 
-// Ranked or compared rows. rows: [{ key, label, value, text, sub, onClick, open, detail }]; detail shows under an open row
+// Ranked or compared rows. rows: [{ key, label, value, text, sub, onClick, open, detail, color, part }]; detail shows under an open row,
+// part = { value, color } colours the last piece of the bar. When a value is below zero the bars start at a line in the middle:
+// a gain goes to the right, a loss to the left.
 export function BarRows({ rows, color }) {
-  const max = Math.max(...rows.map((r) => r.value), 0);
+  const max = Math.max(...rows.map((r) => r.value), 0), low = Math.min(...rows.map((r) => r.value), 0), zero = low < 0 ? (-low / (max - low)) * 100 : 0;
   return rows.map((r) => {
     const Tag = r.onClick ? "button" : "div";
     return (
       <Fragment key={r.key}><Tag {...(r.onClick ? { type: "button", onClick: r.onClick, "aria-expanded": r.open } : {})}
-        style={{ display: "block", width: "100%", minHeight: 44, padding: "6px 0", border: "none", background: "none", fontFamily: "inherit", textAlign: "left", color: "var(--text)", cursor: r.onClick ? "pointer" : undefined }}>
+        style={{ display: "block", width: "100%", minHeight: 44, padding: "6px 0", breakInside: "avoid", border: "none", background: "none", fontFamily: "inherit", textAlign: "left", color: "var(--text)", cursor: r.onClick ? "pointer" : undefined }}>
         <span style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, fontSize: 13 }}>
           <span style={{ minWidth: 0, overflowWrap: "anywhere", fontWeight: 600 }}>{r.label}</span>
           <span style={{ ...num, fontSize: 16, whiteSpace: "nowrap" }}>{r.text}{r.onClick ? (r.open ? " ▾" : " ›") : ""}</span>
         </span>
-        <span style={{ ...track, display: "block", height: 8, margin: "3px 0" }} aria-hidden="true">{fill(pc(r.value, max), color)}</span>
+        <span style={{ ...track, display: "block", height: 8, margin: "3px 0" }} aria-hidden="true">
+          {low < 0 ? <>
+            <span style={{ position: "absolute", top: 0, bottom: 0, minWidth: r.value ? 3 : 0, width: `${(Math.abs(r.value) / (max - low)) * 100}%`, ...(r.value < 0 ? { right: `${100 - zero}%`, borderRadius: "4px 0 0 4px" } : { left: `${zero}%`, borderRadius: "0 4px 4px 0" }), background: r.color || color }} />
+            <span style={{ position: "absolute", top: -3, bottom: -3, left: `${zero}%`, borderLeft: "1px solid var(--text2)" }} />
+          </> : r.part?.value > 0 ? <span style={{ display: "flex", gap: 2, height: "100%", width: pc(r.value, max) }}>
+            {r.value > r.part.value && <span style={{ flex: `${r.value - r.part.value} 1 0`, background: r.color || color }} />}<span style={{ flex: `${r.part.value} 1 0`, background: r.part.color, borderRadius: "0 4px 4px 0" }} />
+          </span> : fill(pc(r.value, max), r.color || color)}
+        </span>
         {r.sub && <span style={{ display: "block", fontSize: 12, color: "var(--text2)" }}>{r.sub}</span>}
       </Tag>{r.open && r.detail}</Fragment>
     );
@@ -68,8 +77,9 @@ function steps(max) {
   return Array.from({ length: Math.ceil(max / step - 1e-9) + 1 }, (_, i) => i * step);
 }
 
-// One line over time. points: [{ key, label, value, text, sub }]; point at it, tap it or use the arrow keys to read a value
-export function LineChart({ points, color, label }) {
+// The frame of a chart over time: axis, labels, and reading a value by pointing, tapping or with the arrow keys.
+// start = the point that is shown when nobody points at the chart (the last one unless given)
+function Plot({ points, max, label, start, head, children }) {
   const ref = useRef(null);
   const [w, setW] = useState(0);
   const [at, setAt] = useState(null);
@@ -80,27 +90,69 @@ export function LineChart({ points, color, label }) {
     o.observe(el);
     return () => o.disconnect();
   }, []);
-  const H = 170, L = 44, R = 18, T = 26, B = 24, ticks = steps(Math.max(...points.map((p) => p.value))), top = ticks[ticks.length - 1];
-  const x = (i) => (points.length > 1 ? L + 12 + (i * (w - L - R - 12)) / (points.length - 1) : (L + w - R) / 2), y = (v) => T + (1 - v / top) * (H - T - B);
-  const last = points.length - 1, i = at ?? last, p = points[i];
-  const near = (e) => { const px = e.clientX - ref.current.getBoundingClientRect().left; setAt(points.reduce((b, _, k) => (Math.abs(x(k) - px) < Math.abs(x(b) - px) ? k : b), 0)); };
+  const H = 170, L = 44, R = 8, T = 18, B = 24, last = points.length - 1;
+  const ticks = steps(max), top = ticks[ticks.length - 1], slot = (w - L - R) / points.length;
+  const x = (i) => L + (i + 0.5) * slot, y = (v) => T + (1 - Math.max(0, v) / top) * (H - T - B);
+  const i = Math.min(last, at ?? start ?? last);
+  const every = Math.max(1, Math.ceil((Math.max(...points.map((p) => String(p.short || p.label).length)) * 6.5 + 6) / Math.max(1, slot))); // leave out names that would touch
+  const near = (e) => setAt(Math.min(last, Math.max(0, Math.floor((e.clientX - ref.current.getBoundingClientRect().left - L) / slot))));
   const key = (e) => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { e.preventDefault(); setAt(Math.min(last, Math.max(0, i + d))); } };
   return (
     <div>
-      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: 8, minHeight: 28, fontSize: 12, color: "var(--text2)" }}>
-        <b style={{ ...num, fontSize: 18, color: "var(--text)" }}>{p.text}</b><span>{p.label}{p.sub ? ` · ${p.sub}` : ""}</span>
-      </div>
-      <div ref={ref} role="img" aria-label={`${label}: ${points.map((q) => `${q.label} ${q.text}`).join(", ")}`} tabIndex={0} onKeyDown={key} onPointerMove={near} onPointerDown={near} onPointerLeave={(e) => { if (e.pointerType === "mouse") setAt(null); }} onBlur={() => setAt(null)} style={{ touchAction: "pan-y" }}>
+      {head(points[i])}
+      <div ref={ref} role="img" aria-label={label} tabIndex={0} onKeyDown={key} onPointerMove={near} onPointerDown={near} onPointerLeave={(e) => { if (e.pointerType === "mouse") setAt(null); }} onBlur={() => setAt(null)} style={{ touchAction: "pan-y" }}>
         {w > 0 && (
           <svg width={w} height={H} style={{ display: "block" }} aria-hidden="true">
-            {ticks.map((t) => <g key={t}><line x1={L} x2={w - R + 8} y1={y(t)} y2={y(t)} stroke="var(--border2)" /><text x={L - 6} y={y(t) + 4} textAnchor="end" fontSize="11" fill="var(--text2)" style={{ fontVariantNumeric: "tabular-nums" }}>{compact(t)}</text></g>)}
-            <line x1={x(i)} x2={x(i)} y1={T - 8} y2={H - B} stroke="var(--text2)" opacity={at === null ? 0 : 0.6} />
-            <polyline points={points.map((q, k) => `${x(k)},${y(q.value)}`).join(" ")} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-            {points.map((q, k) => <circle key={q.key} cx={x(k)} cy={y(q.value)} r={k === i ? 6 : 4} fill={color} stroke="var(--surface)" strokeWidth="2" />)}
-            {points.map((q, k) => <text key={q.key} x={x(k)} y={H - 6} textAnchor="middle" fontSize="11" fill="var(--text2)" fontWeight={k === i ? 700 : 400}>{q.short || q.label}</text>)}
+            {ticks.map((t) => <g key={t}><line x1={L} x2={w - R} y1={y(t)} y2={y(t)} stroke="var(--border2)" /><text x={L - 6} y={y(t) + 4} textAnchor="end" fontSize="11" fill="var(--text2)" style={{ fontVariantNumeric: "tabular-nums" }}>{compact(t)}</text></g>)}
+            {children({ x, y, i, slot, base: H - B, top: T, pointing: at !== null })}
+            {points.map((p, k) => (last - k) % every === 0 && <text key={p.key} x={x(k)} y={H - 6} textAnchor="middle" fontSize="11" fill={k === i ? "var(--text)" : "var(--text2)"} fontWeight={k === i ? 700 : 400}>{p.short || p.label}</text>)}
           </svg>
         )}
       </div>
     </div>
+  );
+}
+const readout = { display: "flex", flexWrap: "wrap", alignItems: "baseline", columnGap: 12, minHeight: 28, fontSize: 12, color: "var(--text2)" };
+
+// One line over time. points: [{ key, label, short, value, text, sub }]
+export function LineChart({ points, color, label }) {
+  return (
+    <Plot points={points} max={Math.max(...points.map((p) => p.value))} label={`${label}: ${points.map((q) => `${q.label} ${q.text}`).join(", ")}`}
+      head={(p) => <div style={readout}><b style={{ ...num, fontSize: 18, color: "var(--text)" }}>{p.text}</b><span>{p.label}{p.sub ? ` · ${p.sub}` : ""}</span></div>}>
+      {({ x, y, i, base, top, pointing }) => <>
+        {pointing && <line x1={x(i)} x2={x(i)} y1={top - 8} y2={base} stroke="var(--text2)" opacity="0.6" />}
+        <polyline points={points.map((q, k) => `${x(k)},${y(q.value)}`).join(" ")} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+        {points.map((q, k) => <circle key={q.key} cx={x(k)} cy={y(q.value)} r={k === i ? 6 : 4} fill={color} stroke="var(--surface)" strokeWidth="2" />)}
+      </>}
+    </Plot>
+  );
+}
+
+// Upright bars over time, side by side when there are two series. points: [{ key, label, short, values }], series: [{ label, color, rest }];
+// rest = the colour of every bar except the one from `start`, for "this day against the others"
+export function ColumnChart({ points, series, label, start, fmt }) {
+  const home = start ?? points.length - 1, said = (p) => p.values.map((v, k) => `${series[k].label} ${fmt(v)}`).join(", ");
+  return (
+    <Plot points={points} start={start} max={Math.max(...points.flatMap((p) => p.values))} label={`${label}: ${points.map((p) => `${p.label} ${said(p)}`).join("; ")}`}
+      head={(p) => (
+        <div style={readout}>
+          <b style={{ fontSize: 13, color: "var(--text)" }}>{p.label}</b>
+          {series.map((s, k) => <span key={s.label} style={{ display: "inline-flex", alignItems: "baseline", gap: 5 }}>
+            <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 3, background: s.color }} />{s.label}<b style={{ ...num, fontSize: 17, color: "var(--text)" }}>{fmt(p.values[k])}</b></span>)}
+        </div>
+      )}>
+      {({ x, y, i, slot, base, top, pointing }) => {
+        const n = series.length, bw = Math.max(3, Math.min(24, (slot * 0.72 - 2 * (n - 1)) / n)), all = n * bw + 2 * (n - 1);
+        return points.map((p, k) => (
+          <g key={p.key}>
+            {pointing && k === i && <rect x={x(k) - slot / 2} y={top - 8} width={slot} height={base - top + 8} fill="var(--surface2)" />}
+            {p.values.map((v, j) => {
+              const h = base - y(v), r = Math.min(4, bw / 2, h), l = x(k) - all / 2 + j * (bw + 2);
+              return h > 0 && <path key={series[j].label} d={`M${l},${base}V${base - h + r}q0,${-r} ${r},${-r}h${bw - 2 * r}q${r},0 ${r},${r}V${base}z`} fill={series[j].rest && k !== home ? series[j].rest : series[j].color} />;
+            })}
+          </g>
+        ));
+      }}
+    </Plot>
   );
 }

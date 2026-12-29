@@ -1467,7 +1467,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
   useEffect(()=>{
     if(role!=="workshop") return undefined;
     const go=async()=>{
-      const kind=wantedNotice()?.page, monthly=kind==="goal"||kind==="debt", report=monthly||kind==="day"||kind==="week";
+      const kind=wantedNotice()?.page, monthly=kind==="goal"||kind==="debt", report=monthly||kind==="day"||kind==="week"||kind==="month";
       if(report&&!workshopProfile.id) return; // which report is the newest depends on the times in the profile; this runs again once it is here
       const w=takeNotice(); if(!w) return;
       if(report&&wsRole!=="main") return; // somebody else signed in

@@ -8,23 +8,24 @@ import { goalAlerts } from "../../lib/monthGoal.js";
 import { openMonthPage, readSeen, saveSeen, takeWanted, wantReport } from "../../lib/reportReady.js";
 import { LOG_BACK, addDays, balanceOf, dayStart, finishedJobs, invoiceProfit, madeOn, mondayOf, openAt, owedOn, readyReports, receivedRows, reportSpan, reportTimes, stageTimes, sumProfit } from "../../lib/reports.js";
 import { ColumnChart, SplitBar } from "./Charts.jsx";
+import { MonthReport } from "./MonthReport.jsx";
 
 const box = { background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 14, padding: 14, marginBottom: 16 };
 const num = { fontFamily: "Rajdhani,sans-serif", fontWeight: 700, fontVariantNumeric: "tabular-nums" };
 const dayText = (ymd) => `${tk(`dow_${dayStart(ymd).getDay()}`)} ${ymd}`;
 const total = (list, f) => list.reduce((s, x) => s + (+f(x) || 0), 0);
 
-// The owner's daily and weekly report. Everything is worked out from the records as they are now; nothing is stored.
-export function DayWeekReport({ wsId, jobs, jobItems, invoices, quotes, full, today, fmt, loading, onOpenJob, onShowOwing }) {
+// The owner's daily, weekly and monthly report. Everything is worked out from the records as they are now; nothing is stored.
+export function DayWeekReport({ wsId, profile, canSave, onSaveBase, jobs, jobItems, invoices, quotes, full, today, fmt, loading, onOpenJob, onShowOwing }) {
   const [view, setView] = useState(() => { const w = takeWanted(); return w ? { ...w, go: true } : { kind: "day", day: today }; });
   const [log, setLog] = useState(null); // { rows, start }
   const [money, setMoney] = useState(null); // { payments, pays }
   const [failed, setFailed] = useState(false);
   const [listOpen, setListOpen] = useState(false);
   const ref = useRef(null);
-  const { kind } = view, week = kind === "week";
+  const { kind } = view, week = kind === "week", monthly = kind === "month";
   const [first, end] = reportSpan(kind, view.day);
-  const prevFirst = addDays(first, week ? -7 : -1);
+  const prevFirst = monthly ? reportSpan("month", addDays(first, -1))[0] : addDays(first, week ? -7 : -1);
 
   useEffect(() => {
     const go = () => { const w = takeWanted(); if (w) setView({ ...w, go: true }); };
@@ -34,7 +35,7 @@ export function DayWeekReport({ wsId, jobs, jobItems, invoices, quotes, full, to
 
   const moved = jobs.reduce((m, j) => (j.stage_since > m ? j.stage_since : m), ""); // read the stage log again only when a car moved
   // Opened from the "ready" line on another page: scroll here once the figures above it have their final height
-  const ready = !!log && !!money;
+  const ready = (monthly || !!log) && !!money;
   useEffect(() => {
     if (!view.go || !ready) return undefined;
     const id = setTimeout(() => { ref.current?.scrollIntoView({ block: "start" }); setView((v) => ({ ...v, go: false })); }, 400);
@@ -43,6 +44,7 @@ export function DayWeekReport({ wsId, jobs, jobItems, invoices, quotes, full, to
 
   const ws = `workshop_id=eq.${encodeURIComponent(wsId)}`;
   useEffect(() => {
+    if (monthly) return undefined; // the monthly report reads its own months
     let live = true;
     const from = new Date(dayStart(prevFirst).getTime() - LOG_BACK).toISOString(), to = dayStart(end).toISOString();
     Promise.all([
@@ -55,7 +57,7 @@ export function DayWeekReport({ wsId, jobs, jobItems, invoices, quotes, full, to
       if (ok) setLog({ rows, start: one[0] ? new Date(one[0].entered_at).getTime() : Infinity });
     }).catch(() => { if (live) setFailed(true); });
     return () => { live = false; };
-  }, [ws, prevFirst, end, moved]);
+  }, [ws, monthly, prevFirst, end, moved]);
 
   const paid = total(invoices, (i) => i.paid_amount); // read the payments again only when one came in
   useEffect(() => {
@@ -69,11 +71,11 @@ export function DayWeekReport({ wsId, jobs, jobItems, invoices, quotes, full, to
   const received = useMemo(() => (money ? receivedRows({ log: money.payments, invoices, quotes, jobs }) : null), [money, invoices, quotes, jobs]);
   // The 14 days up to this one, or the 8 weeks up to this one
   const bars = useMemo(() => {
-    if (!received) return null;
+    if (!received || monthly) return null;
     const within = (list, day, f, a, b) => total(list.filter((x) => day(x) >= a && day(x) < b), f), got = (a, b) => within(received, (r) => r.day, (r) => r.amount, a, b);
     if (!week) return Array.from({ length: 14 }, (_, i) => { const d = addDays(first, i - 13); return { key: d, label: dayText(d), short: String(+d.slice(8)), values: [got(d, addDays(d, 1))] }; });
     return Array.from({ length: 8 }, (_, i) => { const a = addDays(first, (i - 7) * 7), b = addDays(a, 7); return { key: a, label: `${a} – ${addDays(b, -1)}`, short: `${+a.slice(8)}/${+a.slice(5, 7)}`, values: [within(invoices, madeOn, (x) => x.total, a, b), got(a, b)] }; });
-  }, [received, invoices, first, week]);
+  }, [received, invoices, first, week, monthly]);
   const figures = useMemo(() => {
     if (!log || !received) return null;
     return (a, b) => { // days a up to, not including, b
@@ -88,7 +90,7 @@ export function DayWeekReport({ wsId, jobs, jobItems, invoices, quotes, full, to
       };
     };
   }, [log, received, money, invoices, jobs, today]);
-  const cur = figures?.(first, end), prev = week ? figures?.(prevFirst, first) : null;
+  const cur = monthly ? null : figures?.(first, end), prev = week ? figures?.(prevFirst, first) : null;
   const profitOf = (made) => { const rows = invoiceProfit(made, { jobs, jobItems, pays: money.pays }); return { rows, ...sumProfit(rows) }; };
   const profit = week && cur ? profitOf(cur.made) : null, before = prev ? profitOf(prev.made) : null;
   const missing = profit ? profit.rows.filter((r) => r.noCost) : [];
@@ -114,26 +116,27 @@ export function DayWeekReport({ wsId, jobs, jobItems, invoices, quotes, full, to
   const line = (label, value, style) => <div style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "4px 0", fontSize: 13, ...style }}><span>{label}</span><span style={num}>{value}</span></div>;
 
   return (
-    <section ref={ref} style={{ ...box, scrollMarginTop: 80 }} aria-label={tk("drTitle")}>
+    <section ref={ref} style={{ ...box, scrollMarginTop: 80 }} aria-label={tk("cpSection")}>
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginBottom: 10 }}>
-        <span style={{ fontSize: 12, fontWeight: 700, color: "var(--text2)", marginRight: "auto" }}>📋 {tk("drTitle")}</span>
-        {["day", "week"].map((k) => <button key={k} type="button" className="btn btn-ghost btn-sm" aria-pressed={kind === k} onClick={() => setView({ kind: k, day: view.day })}
+        <span style={{ fontSize: 12, fontWeight: 700, color: "var(--text2)", marginRight: "auto" }}>📋 {tk("cpSection")}</span>
+        {["day", "week", "month"].map((k) => <button key={k} type="button" className="btn btn-ghost btn-sm" aria-pressed={kind === k} onClick={() => setView({ kind: k, day: view.day })}
           style={kind === k ? { borderColor: "var(--accent)", color: "var(--accent)", fontWeight: 700 } : undefined}>{tk(`dr_${k}`)}</button>)}
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
         <button type="button" className="btn btn-ghost btn-sm" aria-label={tk("jhPrev")} onClick={() => setView({ kind, day: prevFirst })}>‹</button>
-        <b style={{ flex: 1, textAlign: "center", fontSize: 14 }}>{week ? `${first} – ${addDays(end, -1)}` : dayText(first)}{end > today && first <= today ? ` · ${tk(week ? "ot_week" : "edToday")}` : ""}</b>
+        <b style={{ flex: 1, textAlign: "center", fontSize: 14 }}>{monthly ? first.slice(0, 7) : week ? `${first} – ${addDays(end, -1)}` : dayText(first)}{end > today && first <= today ? ` · ${tk(monthly ? "ot_month" : week ? "ot_week" : "edToday")}` : ""}</b>
         <button type="button" className="btn btn-ghost btn-sm" aria-label={tk("jhNext")} disabled={end > today} onClick={() => setView({ kind, day: end })}>›</button>
       </div>
-      {failed && <p style={{ fontSize: 13, color: "var(--red)", marginBottom: 8 }}>{tk("cdLoadFail")}</p>}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(min(100%,138px),1fr))", gap: 8 }}>
+      {monthly && <MonthReport key={first} {...{ wsId, jobs, jobItems, invoices, money, received, full, today, fmt, profile, canSave, onSaveBase }} month={first.slice(0, 7)} />}
+      {failed && !monthly && <p style={{ fontSize: 13, color: "var(--red)", marginBottom: 8 }}>{tk("cdLoadFail")}</p>}
+      {!monthly && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(min(100%,138px),1fr))", gap: 8 }}>
         {tile(tk("drDone"), cur && count(cur), { was: vs(count) })}
         {tile(tk("drOpen"), cur && cur.open, { was: vs((p) => p.open) })}
         {week && tile(tk("drTook"), cur && (cur.done ? (cur.took === null ? "–" : fmtStay(cur.took)) : null), { was: vs((p) => (p.took === null ? null : fmtStay(p.took))) })}
         {tile(tk("omReceived"), cur && fmt(cur.received), { color: "var(--green)", was: vs((p) => fmt(p.received)) })}
         {tile(tk("omInvoiced"), cur && fmt(cur.invoiced), { was: vs((p) => fmt(p.invoiced)) })}
         {tile(tk("omOwed"), cur && (cur.owed === null ? null : fmt(cur.owed)), { color: cur?.owed ? "var(--red)" : undefined, was: vs((p) => (p.owed === null ? null : fmt(p.owed))), onClick: cur?.owed && end > today ? onShowOwing : undefined })}
-      </div>
+      </div>}
 
       {bars && !wait && (
         <div style={{ marginTop: 14 }}>
@@ -186,9 +189,10 @@ export function ReportReady({ wsId, profile, invoices, full, today, onOpen }) {
   if (!profile) return null;
   const ready = { ...readyReports(reportTimes(profile), now), goal: today.slice(0, 7), debt: today.slice(0, 7) };
   const put = (kind) => { const s = { ...readSeen(wsId), [kind]: ready[kind] }; saveSeen(wsId, s); setSeen(s); };
-  const rows = ["day", "week", "goal", "debt"].filter((k) => (k in alerts ? alerts[k] : true) && !(seen[k] >= ready[k]));
+  const fresh = { ...alerts, month: now.getDate() <= 14 }; // last month's report is news for two weeks
+  const rows = ["day", "week", "month", "goal", "debt"].filter((k) => fresh[k] !== false && !(seen[k] >= ready[k]));
   if (!rows.length) return null;
-  const text = (k) => (k in alerts ? `⚠️ ${tk(k === "goal" ? "rrGoal" : "rrDebt")}` : k === "day" ? (ready.day === today ? tk("rrToday") : tk("rrDay").replace("{d}", dayText(ready.day))) : ready.week === mondayOf(today) ? tk("rrWeek") : tk("rrLastWeek"));
+  const text = (k) => (k in alerts ? `⚠️ ${tk(k === "goal" ? "rrGoal" : "rrDebt")}` : k === "day" ? (ready.day === today ? tk("rrToday") : tk("rrDay").replace("{d}", dayText(ready.day))) : k === "month" ? tk("rrMonth").replace("{m}", ready.month.slice(0, 7)) : ready.week === mondayOf(today) ? tk("rrWeek") : tk("rrLastWeek"));
   return (
     <div style={{ display: "grid", gap: 6, marginBottom: 12 }}>
       {rows.map((k) => (

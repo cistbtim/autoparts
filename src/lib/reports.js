@@ -85,7 +85,7 @@ export const dayStart = (ymd) => new Date(`${ymd}T00:00:00`);
 export const addDays = (ymd, n) => { const d = dayStart(ymd); d.setDate(d.getDate() + n); return localDay(d); };
 export const mondayOf = (ymd) => addDays(ymd, -((dayStart(ymd).getDay() + 6) % 7));
 // First day and the day after the last one, as YYYY-MM-DD
-export const reportSpan = (kind, ymd) => (kind === "week" ? [mondayOf(ymd), addDays(mondayOf(ymd), 7)] : [ymd, addDays(ymd, 1)]);
+export const reportSpan = (kind, ymd) => (kind === "month" ? [`${ymd.slice(0, 7)}-01`, localDay(new Date(+ymd.slice(0, 4), +ymd.slice(5, 7), 1))] : kind === "week" ? [mondayOf(ymd), addDays(mondayOf(ymd), 7)] : [ymd, addDays(ymd, 1)]);
 
 const ms = (ts) => new Date(ts).getTime();
 const openedAt = (job) => { const m = /-(\d{13})(-|$)/.exec(job.id || ""); return m ? +m[1] : ms(job.created_at || job.date_in); };
@@ -139,13 +139,14 @@ export const sumProfit = (rows) => rows.reduce((s, r) => ({ revenue: s.revenue +
 export const REPORT_TIMES = { daily: "17:00", weekly_day: 6, weekly: "17:00" };
 export const reportTimes = (profile) => ({ ...REPORT_TIMES, ...(profile?.report_times || {}) });
 
-// The newest daily and weekly report that are ready now. There is no daily one for a Sunday.
+// The newest daily, weekly and monthly report that are ready now. There is no daily one for a Sunday; a month is ready on the 1st at 08:00.
 export function readyReports(times, now = new Date()) {
   const today = localDay(now), hm = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
   let day = hm >= times.daily ? today : addDays(today, -1);
   if (dayStart(day).getDay() === 0) day = addDays(day, -1);
   let end = hm >= times.weekly ? today : addDays(today, -1);
   while (dayStart(end).getDay() !== +times.weekly_day) end = addDays(end, -1);
-  return { day, week: mondayOf(end) };
+  const month = localDay(new Date(now.getFullYear(), now.getMonth() - (now.getDate() > 1 || hm >= "08:00" ? 1 : 2), 1));
+  return { day, week: mondayOf(end), month };
 }
 export const LOG_BACK = 90 * DAY; // earlier stays of the same car count in the waiting times

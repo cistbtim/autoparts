@@ -69,6 +69,30 @@ export function BarRows({ rows, color }) {
   });
 }
 
+// Two moments per row on one scale, grey = before, orange = now. rows: [{ key, label, a, b, text, sub }]
+export function PairRows({ rows, from, to }) {
+  const max = Math.max(...rows.flatMap((r) => [r.a, r.b])), at = (v) => `calc(7px + (100% - 14px) * ${max > 0 ? v / max : 0})`;
+  const dot = (color) => ({ width: 14, height: 14, borderRadius: "50%", background: color, border: "2px solid var(--surface)", boxSizing: "border-box" });
+  return (
+    <div>
+      <div style={{ display: "flex", gap: 14, fontSize: 12, color: "var(--text2)", padding: "4px 0" }}>
+        {[[from, "var(--chart-rest)"], [to, "var(--accent)"]].map(([name, c]) => <span key={name} style={{ display: "inline-flex", alignItems: "center", gap: 5 }}><span aria-hidden="true" style={dot(c)} />{name}</span>)}
+      </div>
+      {rows.map((r) => (
+        <div key={r.key} style={{ padding: "6px 0", breakInside: "avoid" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, fontSize: 13 }}><b style={{ minWidth: 0 }}>{r.label}</b><span style={{ ...num, fontSize: 15, whiteSpace: "nowrap" }}>{r.text}</span></div>
+          <div aria-hidden="true" style={{ position: "relative", height: 14, margin: "3px 0" }}>
+            <span style={{ position: "absolute", left: 0, right: 0, top: 6, height: 2, background: "var(--surface3)" }} />
+            <span style={{ position: "absolute", top: 5, height: 4, background: "var(--text2)", left: at(Math.min(r.a, r.b)), right: `calc(100% - (${at(Math.max(r.a, r.b)).slice(5, -1)}))` }} />
+            {[[r.a, "var(--chart-rest)"], [r.b, "var(--accent)"]].map(([v, c]) => <span key={c} style={{ ...dot(c), position: "absolute", top: 0, left: at(v), transform: "translateX(-50%)" }} />)}
+          </div>
+          <span style={{ fontSize: 12, color: "var(--text2)" }}>{r.sub}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // Clean axis steps: 0, 20K, 40K …
 const compact = (v) => (v >= 1e6 ? `${+(v / 1e6).toFixed(1)}M` : v >= 1e4 ? `${+(v / 1e3).toFixed(1)}K` : v.toLocaleString());
 function steps(max) {
@@ -102,7 +126,7 @@ function Plot({ points, max, label, start, head, children }) {
       {head(points[i])}
       <div ref={ref} role="img" aria-label={label} tabIndex={0} onKeyDown={key} onPointerMove={near} onPointerDown={near} onPointerLeave={(e) => { if (e.pointerType === "mouse") setAt(null); }} onBlur={() => setAt(null)} style={{ touchAction: "pan-y" }}>
         {w > 0 && (
-          <svg width={w} height={H} style={{ display: "block" }} aria-hidden="true">
+          <svg width={w} height={H} viewBox={`0 0 ${w} ${H}`} style={{ display: "block" }} aria-hidden="true">
             {ticks.map((t) => <g key={t}><line x1={L} x2={w - R} y1={y(t)} y2={y(t)} stroke="var(--border2)" /><text x={L - 6} y={y(t) + 4} textAnchor="end" fontSize="11" fill="var(--text2)" style={{ fontVariantNumeric: "tabular-nums" }}>{compact(t)}</text></g>)}
             {children({ x, y, i, slot, base: H - B, top: T, pointing: at !== null })}
             {points.map((p, k) => (last - k) % every === 0 && <text key={p.key} x={x(k)} y={H - 6} textAnchor="middle" fontSize="11" fill={k === i ? "var(--text)" : "var(--text2)"} fontWeight={k === i ? 700 : 400}>{p.short || p.label}</text>)}
@@ -129,11 +153,12 @@ export function LineChart({ points, color, label }) {
 }
 
 // Upright bars over time, side by side when there are two series. points: [{ key, label, short, values }], series: [{ label, color, rest }];
-// rest = the colour of every bar except the one from `start`, for "this day against the others"
-export function ColumnChart({ points, series, label, start, fmt }) {
+// rest = the colour of every bar except the one from `start`, for "this day against the others". A value of null leaves a gap.
+// mark = { value, label }: a dashed line to compare every bar with
+export function ColumnChart({ points, series, label, start, fmt, mark }) {
   const home = start ?? points.length - 1, said = (p) => p.values.map((v, k) => `${series[k].label} ${fmt(v)}`).join(", ");
   return (
-    <Plot points={points} start={start} max={Math.max(...points.flatMap((p) => p.values))} label={`${label}: ${points.map((p) => `${p.label} ${said(p)}`).join("; ")}`}
+    <Plot points={points} start={start} max={Math.max(mark?.value || 0, ...points.flatMap((p) => p.values.map((v) => v || 0)))} label={`${label}: ${points.map((p) => `${p.label} ${said(p)}`).join("; ")}`}
       head={(p) => (
         <div style={readout}>
           <b style={{ fontSize: 13, color: "var(--text)" }}>{p.label}</b>
@@ -143,15 +168,17 @@ export function ColumnChart({ points, series, label, start, fmt }) {
       )}>
       {({ x, y, i, slot, base, top, pointing }) => {
         const n = series.length, bw = Math.max(3, Math.min(24, (slot * 0.72 - 2 * (n - 1)) / n)), all = n * bw + 2 * (n - 1);
-        return points.map((p, k) => (
+        return <>{points.map((p, k) => (
           <g key={p.key}>
             {pointing && k === i && <rect x={x(k) - slot / 2} y={top - 8} width={slot} height={base - top + 8} fill="var(--surface2)" />}
             {p.values.map((v, j) => {
-              const h = base - y(v), r = Math.min(4, bw / 2, h), l = x(k) - all / 2 + j * (bw + 2);
+              const h = base - y(v || 0), r = Math.min(4, bw / 2, h), l = x(k) - all / 2 + j * (bw + 2);
               return h > 0 && <path key={series[j].label} d={`M${l},${base}V${base - h + r}q0,${-r} ${r},${-r}h${bw - 2 * r}q${r},0 ${r},${r}V${base}z`} fill={series[j].rest && k !== home ? series[j].rest : series[j].color} />;
             })}
           </g>
-        ));
+        ))}
+        {mark && <><line x1={x(0) - slot / 2} x2={x(points.length - 1) + slot / 2} y1={y(mark.value)} y2={y(mark.value)} stroke="var(--text)" strokeDasharray="4 4" />
+          <text x={x(0) - slot / 2 + 2} y={y(mark.value) - 5} fontSize="11" fontWeight="700" fill="var(--text)" stroke="var(--surface)" strokeWidth="3" paintOrder="stroke">{mark.label}</text></>}</>;
       }}
     </Plot>
   );

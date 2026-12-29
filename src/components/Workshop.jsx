@@ -2965,6 +2965,7 @@ ${inv&&showMoney?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>$
         return (<>
           {ownerTop(openFromReport)}
           {wsId&&<DayWeekReport wsId={wsId} jobs={jobs} jobItems={jobItems} invoices={invoices} quotes={quotes} full={isFullFlow(wsProfile)} today={todayYmd()} fmt={fmt} loading={jobsLoading}
+            profile={wsProfile} canSave={!wsLocked&&!!onSaveWsProfile&&"compare_month" in (wsProfile||{})} onSaveBase={m=>onSaveWsProfile({compare_month:m})}
             onOpenJob={openFromReport} onShowOwing={()=>setOutstandingOpen(true)}/>}
           {wsId&&<StageTimes wsId={wsId} jobs={jobs} full={isFullFlow(wsProfile)} onOpenJob={openFromReport}/>}
           <JobControlStrip wsId={wsId} jobs={jobs} me={wsMe} today={todayYmd()} onOpenJob={openFromReport}/>

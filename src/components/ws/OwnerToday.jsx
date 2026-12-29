@@ -24,7 +24,7 @@ const label = { fontSize: 12, fontWeight: 700, color: "var(--text2)" };
 const mechOf = (job) => (job.assigned_to || job.mechanic || "").trim();
 
 // Top of the owner's start page: cars nobody has touched, and today's money (owner login only).
-export function OwnerToday({ wsId, isOwner, jobs, invoices, quotes, requests, supplierQuotes, replies, wsVehicles, profile, full, loading, today, fmt, listOpen, setListOpen, onSaveDays, onSaveGoal, onOpenJob, onShowOwing, onRefresh, wsLocked }) {
+export function OwnerToday({ wsId, isOwner, jobs, invoices, quotes, requests, supplierQuotes, replies, wsVehicles, profile, full, loading, today, fmt, listOpen, setListOpen, onSaveDays, onSaveGoal, onOpenJob, onShowOwing, onRefresh, wsLocked, children }) {
   const [x, setX] = useState(null); // messages, timers and payments; null until loaded
   const [failed, setFailed] = useState(false);
   const [stage, setStage] = useState("");
@@ -176,6 +176,7 @@ export function OwnerToday({ wsId, isOwner, jobs, invoices, quotes, requests, su
         </Overlay>
       )}
     </div>
+    {children}
     {isOwner && <MonthGoal wsId={wsId} jobs={jobs} invoices={invoices} quotes={quotes} profile={profile} full={full} today={today} fmt={fmt} loading={loading} wsLocked={wsLocked} onSave={onSaveGoal} onOpenJob={onOpenJob} />}
     <OwnerBoard jobs={jobs} invoices={invoices} wsVehicles={wsVehicles} profile={profile} full={full} backfilled={x?.backfilled} waiting={waiting} now={now} onOpenJob={onOpenJob} onPhotos={setPhotos} />
     {photos && <ImgLightbox urls={photos} onClose={() => setPhotos(null)} />}

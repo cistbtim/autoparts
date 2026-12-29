@@ -677,10 +677,10 @@ export function WorkshopPage({onRefreshDash,onMoveStage,onDeclineJob,loginName="
 
   // Stuck cars and cars per stage; the money next to them is for the owner only
   const videoWeek = onOpenJob => wsId&&isFullFlow(wsProfile)&&<VideoWeek wsId={wsId} me={wsMe} isOwner={isBoss} jobs={jobs} jobItems={jobItems} invoices={invoices} wsVehicles={wsVehicles} profile={wsProfile} today={todayYmd()} wsLocked={wsLocked} onOpenJob={onOpenJob}/>;
-  const ownerTop = onOpenJob => wsId&&<><OwnerToday wsId={wsId} isOwner={isBoss} jobs={jobs} invoices={invoices} quotes={quotes} requests={wsSupplierRequests} supplierQuotes={wsSupplierQuotes} replies={wsSqReplies}
+  const ownerTop = onOpenJob => wsId&&<OwnerToday wsId={wsId} isOwner={isBoss} jobs={jobs} invoices={invoices} quotes={quotes} requests={wsSupplierRequests} supplierQuotes={wsSupplierQuotes} replies={wsSqReplies}
     wsVehicles={wsVehicles} profile={wsProfile} full={isFullFlow(wsProfile)} loading={jobsLoading} today={todayYmd()} fmt={fmt} wsLocked={wsLocked}
     listOpen={stuckOpen} setListOpen={setStuckOpen} onSaveDays={n=>onSaveWsProfile({stuck_days:n})} onSaveGoal={g=>onSaveWsProfile({month_goal:g})}
-    onOpenJob={onOpenJob} onShowOwing={()=>setOutstandingOpen(true)} onRefresh={onRefreshDash}/>{videoWeek(onOpenJob)}</>;
+    onOpenJob={onOpenJob} onShowOwing={()=>setOutstandingOpen(true)} onRefresh={onRefreshDash}>{videoWeek(onOpenJob)}</OwnerToday>;
 
   // ── Report stats ─────────────────────────────────────────────
   const totalInvoiced  = invoices.reduce((s,i)=>s+(+i.total||0),0);

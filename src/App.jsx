@@ -1043,7 +1043,8 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
     }
     // Load workshop profile for workshop role
     if(wsId){
-      const prof=await api.get("workshop_profiles",`id=eq.${wsId}&select=*`).catch(()=>[]);
+      // Always fresh: a saved copy hid new settings for up to 5 minutes
+      const prof=await api.fresh("workshop_profiles",`id=eq.${wsId}&select=*`).catch(()=>[]);
       const p=Array.isArray(prof)&&prof[0]?prof[0]:{};
       setWorkshopProfile(p);
       // Check subscription

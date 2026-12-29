@@ -9,6 +9,7 @@ import { invoiceStatus } from "../lib/invoiceMoney.js";
 import { openJobs } from "../lib/jobActivity.js";
 import { OwnerToday } from "./ws/OwnerToday.jsx";
 import { MechanicDashboard } from "./ws/MechanicDashboard.jsx";
+import { VideoShots, VideoToFilm, VideoWeek } from "./ws/ShopVideo.jsx";
 import { PayPanel } from "./ws/PayLock.jsx";
 import { useReleases } from "../lib/useReleases.js";
 import { payLockText, payState } from "../lib/payLock.js";
@@ -675,10 +676,11 @@ export function WorkshopPage({onRefreshDash,onMoveStage,onDeclineJob,loginName="
   ]).filter(([id])=>(!wsEstimator||!ESTIMATOR_HIDDEN.includes(id))&&(isBoss||!["statement","report"].includes(id)));
 
   // Stuck cars and cars per stage; the money next to them is for the owner only
-  const ownerTop = onOpenJob => wsId&&<OwnerToday wsId={wsId} isOwner={isBoss} jobs={jobs} invoices={invoices} quotes={quotes} requests={wsSupplierRequests} supplierQuotes={wsSupplierQuotes} replies={wsSqReplies}
+  const videoWeek = onOpenJob => wsId&&isFullFlow(wsProfile)&&<VideoWeek wsId={wsId} me={wsMe} isOwner={isBoss} jobs={jobs} jobItems={jobItems} invoices={invoices} wsVehicles={wsVehicles} profile={wsProfile} today={todayYmd()} wsLocked={wsLocked} onOpenJob={onOpenJob}/>;
+  const ownerTop = onOpenJob => wsId&&<><OwnerToday wsId={wsId} isOwner={isBoss} jobs={jobs} invoices={invoices} quotes={quotes} requests={wsSupplierRequests} supplierQuotes={wsSupplierQuotes} replies={wsSqReplies}
     wsVehicles={wsVehicles} profile={wsProfile} full={isFullFlow(wsProfile)} loading={jobsLoading} today={todayYmd()} fmt={fmt} wsLocked={wsLocked}
     listOpen={stuckOpen} setListOpen={setStuckOpen} onSaveDays={n=>onSaveWsProfile({stuck_days:n})} onSaveGoal={g=>onSaveWsProfile({month_goal:g})}
-    onOpenJob={onOpenJob} onShowOwing={()=>setOutstandingOpen(true)} onRefresh={onRefreshDash}/>;
+    onOpenJob={onOpenJob} onShowOwing={()=>setOutstandingOpen(true)} onRefresh={onRefreshDash}/>{videoWeek(onOpenJob)}</>;
 
   // ── Report stats ─────────────────────────────────────────────
   const totalInvoiced  = invoices.reduce((s,i)=>s+(+i.total||0),0);
@@ -2772,17 +2774,17 @@ ${inv&&showMoney?`<h2>Invoice</h2><p>Status: <b>${inv.status}</b> · Total: <b>$
       {/* ══════════════ WORK TIMER TAB ══════════════ */}
       {wsTab==="wsdash"&&!wsController&&<JobControlStrip wsId={wsId} jobs={jobs} me={wsMe} today={todayYmd()} onOpenJob={j=>{ setJobDetailTab("menu"); setActiveJob(j); setView("job"); }}/>}
       {wsTab==="wsdash"&&wsRole==="mechanic"&&!wsController&&full&&(
-        <MechanicDashboard jobs={jobs} invoices={invoices} wsVehicles={wsVehicles} loading={jobsLoading} profile={wsProfile} me={wsMe} payOf={payOf} onRefresh={onRefreshJobsBoard}
-          onOpenJob={j=>{ setJobDetailTab("menu"); setActiveJob(j); setView("job"); }}/>
+        <>{wsId&&isFullFlow(wsProfile)&&<VideoToFilm wsId={wsId} jobs={jobs} profile={wsProfile} onOpenJob={j=>{ setJobDetailTab("menu"); setActiveJob(j); setView("job"); }}/>}<MechanicDashboard jobs={jobs} invoices={invoices} wsVehicles={wsVehicles} loading={jobsLoading} profile={wsProfile} me={wsMe} payOf={payOf} onRefresh={onRefreshJobsBoard}
+          onOpenJob={j=>{ setJobDetailTab("menu"); setActiveJob(j); setView("job"); }}/></>
       )}
       {wsTab==="wsdash"&&wsMe?.role==="manager"&&wsId&&(()=>{
         const openJob=j=>{ setJobDetailTab("menu"); setActiveJob(j); setView("job"); };
         return <>{ownerTop(openJob)}<StageTimes wsId={wsId} jobs={jobs} full={isFullFlow(wsProfile)} onOpenJob={openJob}/></>;
       })()}
       {wsTab==="wsdash"&&wsEstimator&&(
-        <EstimatorDashboard orders={wsPurchaseOrders} payOf={payOf} profile={wsProfile} view={dashView==="todo"&&!full?"open":dashView||(full?"todo":"open")} setView={setDashView} jobs={jobs} wsVehicles={wsVehicles} loading={jobsLoading} invoices={invoices} requests={wsSupplierRequests} supplierQuotes={wsSupplierQuotes} replies={wsSqReplies}
+        <>{videoWeek(j=>{ setJobDetailTab("menu"); setActiveJob(j); setView("job"); })}<EstimatorDashboard orders={wsPurchaseOrders} payOf={payOf} profile={wsProfile} view={dashView==="todo"&&!full?"open":dashView||(full?"todo":"open")} setView={setDashView} jobs={jobs} wsVehicles={wsVehicles} loading={jobsLoading} invoices={invoices} requests={wsSupplierRequests} supplierQuotes={wsSupplierQuotes} replies={wsSqReplies}
           full={isFullFlow(wsProfile)} fmt={fmt} onRefresh={onRefreshDash}
-          onOpenJob={(j,showInquiries)=>{ if(showInquiries) setOpenInqOnJob(true); setJobDetailTab("menu"); setActiveJob(j); setView("job"); }}/>
+          onOpenJob={(j,showInquiries)=>{ if(showInquiries) setOpenInqOnJob(true); setJobDetailTab("menu"); setActiveJob(j); setView("job"); }}/></>
       )}
       {wsTab==="wsdash"&&wsController&&(
         <ControllerDashboard profile={wsProfile} view={dashView||"open"} setView={setDashView} jobs={jobs} wsVehicles={wsVehicles} loading={jobsLoading} invoices={invoices} quotes={quotes} requests={wsSupplierRequests} supplierQuotes={wsSupplierQuotes} replies={wsSqReplies}
@@ -7105,6 +7107,7 @@ function WorkshopJobDetail({pay={},onPaySaved,onReleased,onMoveStage,onDeclineJo
           <PayPanel job={job} pay={pay} wsId={wsId||job.workshop_id} me={wsMe} canSeeMoney={wsRole!=="mechanic"} wsLocked={wsLocked} fmt={fmtAmt} onSaved={onPaySaved} onReleased={onReleased}/>
           <FlowPanel job={job} items={items} invoice={invoice} quote={quote} profile={wsProfile} wsId={wsId||job.workshop_id} me={wsMe} mechanic={wsRole==="mechanic"} wsLocked={wsLocked}
             partsOff={removedParts.length>0} makeSku={makePartSku} stock={wsStock} onSaveItem={onSaveItem} onDeleteItem={onDeleteItem} onDecline={onDeclineJob} onMoveStage={onMoveStage}/>
+          {isFullFlow(wsProfile)&&<VideoShots key={job.id} job={job} profile={wsProfile} wsLocked={wsLocked}/>}
         </>);
         return (
           <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:10,padding:"8px 12px",marginBottom:8}}>

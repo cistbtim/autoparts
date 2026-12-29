@@ -10,6 +10,7 @@ import { api, SUPABASE_URL, SUPABASE_KEY, uploadToStorage } from "../lib/api.js"
 import { C, curSym, getSettings, updateSettings } from "../lib/settings.js";
 import { T, tSt, registerLang, tk } from "../lib/i18n.js";
 import { FlowSettings } from "./ws/FlowSettings.jsx";
+import { VideoFields } from "./ws/ShopVideo.jsx";
 import { RoleAvatar, RoleBadge } from "./ws/RoleAvatar.jsx";
 import { nameWithTags, fmtAmt, fmtDT, fmtD, makeId, today, toImgUrl, toFullUrl, toLogoUrl, detectGeoLocation, getGpsPoint,waLink, mailLink, openPartLabelsWindow, openShelfLabelWindow, nemigaVinUrl, isChineseVin, CHINACARMART_URL, workshopRegUrl } from "../lib/helpers.js";
 import { PartQuoteHistory, PartRfqGenerator } from "./PartNoTools.jsx";
@@ -278,6 +279,7 @@ export function WorkshopProfilePage({profile,onSave,wsRole="main",wsId,branches=
         {wsRole==="main"&&"report_times" in (profile||{})&&<ReportTimesSetting value={f.report_times} onChange={v=>s("report_times",v)}/>}
         {wsRole==="main"&&"push_hours" in (profile||{})&&<PushHoursSetting value={f.push_hours} onChange={v=>s("push_hours",v)} full={f.workflow_mode==="full"}/>}
         {wsRole==="main"&&"month_goal" in (profile||{})&&<MonthGoalFields value={f.month_goal} onChange={v=>s("month_goal",v)} month={new Date().toLocaleDateString("en-CA").slice(0,7)}/>}
+        {wsRole==="main"&&f.workflow_mode==="full"&&"video_settings" in (profile||{})&&<VideoFields value={f.video_settings} onChange={v=>s("video_settings",v)}/>}
         {/* Logo */}
         <div>
           <FL label="Workshop Logo"/>

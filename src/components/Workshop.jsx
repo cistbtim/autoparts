@@ -676,7 +676,7 @@ export function WorkshopPage({onRefreshDash,onMoveStage,onDeclineJob,loginName="
   // Stuck cars and cars per stage; the money next to them is for the owner only
   const ownerTop = onOpenJob => wsId&&<OwnerToday wsId={wsId} isOwner={isBoss} jobs={jobs} invoices={invoices} quotes={quotes} requests={wsSupplierRequests} supplierQuotes={wsSupplierQuotes} replies={wsSqReplies}
     wsVehicles={wsVehicles} profile={wsProfile} full={isFullFlow(wsProfile)} loading={jobsLoading} today={todayYmd()} fmt={fmt} wsLocked={wsLocked}
-    listOpen={stuckOpen} setListOpen={setStuckOpen} onSaveDays={n=>onSaveWsProfile({stuck_days:n})}
+    listOpen={stuckOpen} setListOpen={setStuckOpen} onSaveDays={n=>onSaveWsProfile({stuck_days:n})} onSaveGoal={g=>onSaveWsProfile({month_goal:g})}
     onOpenJob={onOpenJob} onShowOwing={()=>setOutstandingOpen(true)} onRefresh={onRefreshDash}/>;
 
   // ── Report stats ─────────────────────────────────────────────
@@ -875,7 +875,7 @@ Thank you!`):null;
           <div style={{fontSize:11,color:"var(--text3)",whiteSpace:"nowrap"}}>Book In &amp; Photos still work</div>
         </div>
       )}
-      {isBoss&&role==="workshop"&&wsId&&<ReportReady wsId={wsId} profile={wsProfile} today={todayYmd()} onOpen={()=>onGoToReport?onGoToReport():setWsTab("report")}/>}
+      {isBoss&&role==="workshop"&&wsId&&<ReportReady wsId={wsId} profile={wsProfile} invoices={invoices} full={isFullFlow(wsProfile)} today={todayYmd()} onOpen={()=>onGoToReport?onGoToReport():setWsTab("report")}/>}
       {/* Subscription banner + jobs/invoices summary now show inside the global
           header row next to "VelGenius | Workshop" (App.jsx velg-mainstrip-wsinfo)
           — this used to be its own separate row here, directly below that header,

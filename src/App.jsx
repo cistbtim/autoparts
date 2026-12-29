@@ -4,7 +4,7 @@ import { api, tolerantWrite, setDemoMode, SUPABASE_URL, SUPABASE_KEY } from "./l
 import { getSettings, updateSettings, loadSettings, C, curSym } from "./lib/settings.js";
 import { T, registerLang, getLangs, setCurrentLang, tSt, ts, tk } from "./lib/i18n.js";
 import { takeNotice, turnOff, wantedNotice } from "./lib/push.js";
-import { openReadyReport } from "./lib/reportReady.js";
+import { openMonthPage, openReadyReport } from "./lib/reportReady.js";
 import { agreedSince, canAutoMove, hasStages, isFullFlow, quotingMore, stageDef, stageOf } from "./lib/jobStages.js";
 import { isPayLock } from "./lib/payLock.js";
 import { roundInvoice, settleInvoices } from "./lib/invoiceMoney.js";
@@ -1467,14 +1467,14 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
   useEffect(()=>{
     if(role!=="workshop") return undefined;
     const go=async()=>{
-      const kind=wantedNotice()?.page, report=kind==="day"||kind==="week";
+      const kind=wantedNotice()?.page, monthly=kind==="goal"||kind==="debt", report=monthly||kind==="day"||kind==="week";
       if(report&&!workshopProfile.id) return; // which report is the newest depends on the times in the profile; this runs again once it is here
       const w=takeNotice(); if(!w) return;
       if(report&&wsRole!=="main") return; // somebody else signed in
       await refreshJobsBoard();
       if(document.querySelector(".overlay")&&!window.confirm(tk("pnLeave"))) return;
       if(w.job){ setJobToOpen(w.job); setTab(p=>WS_TAB_IDS.includes(p)?p:"workshop"); }
-      else if(report){ setTab("wsreport"); openReadyReport(wsId,workshopProfile,kind); }
+      else if(report){ setTab("wsreport"); if(monthly) openMonthPage(wsId,kind); else openReadyReport(wsId,workshopProfile,kind); }
       else setTab(initTab);
     };
     go();
@@ -4862,6 +4862,7 @@ function MainApp({user,onLogout,t,lang,setLang,langs=[],initialVehiclesMake=null
     const savedData = Object.fromEntries(Object.entries(data).filter(([k])=>k in savedPayload));
     setWorkshopProfile(p=>({...p,...savedData}));
     showToast("✅ Workshop profile saved");
+    return true;
   };
 
   const saveScrapProfile=async(data)=>{

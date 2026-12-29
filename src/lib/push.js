@@ -14,7 +14,7 @@ let installEvent = null;
 export const canInstall = () => !!installEvent;
 export async function install() { const e = installEvent; installEvent = null; if (e) { e.prompt(); await e.userChoice.catch(() => {}); } }
 
-// What a tapped notice is about: { job } or { page: "late" | "day" | "week" }. Kept here, because the user may have to sign in first.
+// What a tapped notice is about: { job } or { page: "late" | "day" | "week" | "goal" | "debt" }. Kept here, because the user may have to sign in first.
 let wanted = null;
 export const wantedNotice = () => wanted;
 export const takeNotice = () => { const w = wanted; wanted = null; return w; };

@@ -1,5 +1,6 @@
 ﻿import { FeeSetting } from "./ws/CheckFee.jsx";
 import { ReportTimesSetting } from "./ws/DayWeekReport.jsx";
+import { MonthGoalFields } from "./ws/MonthGoal.jsx";
 import { PushHoursSetting } from "./ws/PushSetup.jsx";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
@@ -276,6 +277,7 @@ export function WorkshopProfilePage({profile,onSave,wsRole="main",wsId,branches=
         {wsRole==="main"&&"check_fee" in (profile||{})&&<FeeSetting value={f.check_fee} onChange={v=>s("check_fee",v)}/>}
         {wsRole==="main"&&"report_times" in (profile||{})&&<ReportTimesSetting value={f.report_times} onChange={v=>s("report_times",v)}/>}
         {wsRole==="main"&&"push_hours" in (profile||{})&&<PushHoursSetting value={f.push_hours} onChange={v=>s("push_hours",v)} full={f.workflow_mode==="full"}/>}
+        {wsRole==="main"&&"month_goal" in (profile||{})&&<MonthGoalFields value={f.month_goal} onChange={v=>s("month_goal",v)} month={new Date().toLocaleDateString("en-CA").slice(0,7)}/>}
         {/* Logo */}
         <div>
           <FL label="Workshop Logo"/>

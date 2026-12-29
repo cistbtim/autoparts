@@ -4,7 +4,8 @@ import { api } from "../../lib/api.js";
 import { tk } from "../../lib/i18n.js";
 import { openJobs } from "../../lib/jobActivity.js";
 import { fmtStay, stageLabelKey } from "../../lib/jobStages.js";
-import { readSeen, saveSeen, takeWanted, wantReport } from "../../lib/reportReady.js";
+import { goalAlerts } from "../../lib/monthGoal.js";
+import { openMonthPage, readSeen, saveSeen, takeWanted, wantReport } from "../../lib/reportReady.js";
 import { LOG_BACK, addDays, balanceOf, dayStart, finishedJobs, invoiceProfit, madeOn, mondayOf, openAt, owedOn, readyReports, receivedRows, reportSpan, reportTimes, stageTimes, sumProfit } from "../../lib/reports.js";
 
 const box = { background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 14, padding: 14, marginBottom: 16 };
@@ -157,24 +158,25 @@ export function DayWeekReport({ wsId, jobs, jobItems, invoices, quotes, full, to
 }
 
 // "Today's daily report is ready", on every workshop page of the owner. Never shows an amount.
-export function ReportReady({ wsId, profile, today, onOpen }) {
+export function ReportReady({ wsId, profile, invoices, full, today, onOpen }) {
   const [now, setNow] = useState(() => new Date());
   const [seen, setSeen] = useState(() => readSeen(wsId));
   useEffect(() => { const id = setInterval(() => setNow(new Date()), 60000); return () => clearInterval(id); }, []);
   // Opened another way (a tapped phone notice): the line goes away too
-  useEffect(() => { const on = () => setSeen(readSeen(wsId)); window.addEventListener("ws-report", on); return () => window.removeEventListener("ws-report", on); }, [wsId]);
+  useEffect(() => { const on = () => setSeen(readSeen(wsId)), all = ["ws-report", "ws-month"]; all.forEach((e) => window.addEventListener(e, on)); return () => all.forEach((e) => window.removeEventListener(e, on)); }, [wsId]);
+  const alerts = useMemo(() => goalAlerts({ profile, invoices, full, now }), [profile, invoices, full, now]);
   if (!profile) return null;
-  const ready = readyReports(reportTimes(profile), now);
+  const ready = { ...readyReports(reportTimes(profile), now), goal: today.slice(0, 7), debt: today.slice(0, 7) };
   const put = (kind) => { const s = { ...readSeen(wsId), [kind]: ready[kind] }; saveSeen(wsId, s); setSeen(s); };
-  const rows = ["day", "week"].filter((k) => !(seen[k] >= ready[k]));
+  const rows = ["day", "week", "goal", "debt"].filter((k) => (k in alerts ? alerts[k] : true) && !(seen[k] >= ready[k]));
   if (!rows.length) return null;
-  const text = (k) => (k === "day" ? (ready.day === today ? tk("rrToday") : tk("rrDay").replace("{d}", dayText(ready.day))) : ready.week === mondayOf(today) ? tk("rrWeek") : tk("rrLastWeek"));
+  const text = (k) => (k in alerts ? `⚠️ ${tk(k === "goal" ? "rrGoal" : "rrDebt")}` : k === "day" ? (ready.day === today ? tk("rrToday") : tk("rrDay").replace("{d}", dayText(ready.day))) : ready.week === mondayOf(today) ? tk("rrWeek") : tk("rrLastWeek"));
   return (
     <div style={{ display: "grid", gap: 6, marginBottom: 12 }}>
       {rows.map((k) => (
         <div key={k} role="status" style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 6px 6px 12px", borderRadius: 10, border: "1px solid var(--accent)", background: "var(--surface)" }}>
-          <b style={{ flex: 1, minWidth: 0, fontSize: 13 }}>📋 {text(k)}</b>
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => { put(k); wantReport(k, ready[k]); onOpen(); }}>{tk("rrOpen")}</button>
+          <b style={{ flex: 1, minWidth: 0, fontSize: 13 }}>{k in alerts ? "" : "📋 "}{text(k)}</b>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => { put(k); if (k in alerts) openMonthPage(wsId, k); else wantReport(k, ready[k]); onOpen(); }}>{tk("rrOpen")}</button>
           <button type="button" className="btn btn-ghost btn-sm" aria-label={tk("rrHide")} onClick={() => put(k)}>✕</button>
         </div>
       ))}

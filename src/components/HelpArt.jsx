@@ -21,20 +21,24 @@ const CROSS = "M6 6l12 12M18 6L6 18";
 
 const ART = {
   folders: () => (
-    <div style={box} role="img" aria-label="The Customer documents folder with one folder inside it for each type of document">
+    <div style={box} role="img" aria-label="Customer documents holds a folder for the customer John Smith, which holds Personal documents and a folder for each of his two cars">
       <div style={{ ...row, fontWeight: 700 }}><Icon d={FOLDER} /> Customer documents</div>
-      {["ID", "Passport", "Proof of address"].map(n => (
-        <div key={n} style={{ ...row, marginTop: 8, paddingLeft: 24 }}><Icon d={FOLDER} /> {n}</div>
+      <div style={{ ...row, marginTop: 8, paddingLeft: 24 }}><Icon d={FOLDER} /> John Smith</div>
+      <div style={{ ...row, marginTop: 8, paddingLeft: 48 }}><Icon d={FOLDER} /> Personal documents</div>
+      {["AB12CDGP", "XY34ZZGP"].map(p => (
+        <div key={p} style={{ ...row, marginTop: 8, paddingLeft: 48, fontFamily: "DM Mono,monospace" }}><Icon d={FOLDER} /> {p}</div>
       ))}
     </div>
   ),
   files: () => (
-    <div style={box} role="img" aria-label="Inside Customer documents, the ID folder holds a folder for each number plate, and the file is inside it">
-      <div style={{ ...row, fontWeight: 700 }}><Icon d={FOLDER} /> Customer documents</div>
-      <div style={{ ...row, marginTop: 8, paddingLeft: 24 }}><Icon d={FOLDER} /> ID</div>
-      <div style={{ ...row, marginTop: 8, paddingLeft: 48, fontFamily: "DM Mono,monospace" }}><Icon d={FOLDER} /> AB12CDGP</div>
-      <div style={{ ...row, marginTop: 8, paddingLeft: 72 }}><Icon d={FILE} /> ID.pdf</div>
-      <div style={{ ...row, marginTop: 8, paddingLeft: 48, fontFamily: "DM Mono,monospace" }}><Icon d={FOLDER} /> XY34ZZGP</div>
+    <div style={box} role="img" aria-label="In John Smith's folder, ID and proof of address are in Personal documents, and the ownership certificate is in the folder for the car AB12CDGP">
+      <div style={{ ...row, fontWeight: 700 }}><Icon d={FOLDER} /> John Smith</div>
+      <div style={{ ...row, marginTop: 8, paddingLeft: 24 }}><Icon d={FOLDER} /> Personal documents</div>
+      {["ID.pdf", "Proof of address.pdf"].map(n => (
+        <div key={n} style={{ ...row, marginTop: 8, paddingLeft: 48 }}><Icon d={FILE} /> {n}</div>
+      ))}
+      <div style={{ ...row, marginTop: 8, paddingLeft: 24, fontFamily: "DM Mono,monospace" }}><Icon d={FOLDER} /> AB12CDGP</div>
+      <div style={{ ...row, marginTop: 8, paddingLeft: 48 }}><Icon d={FILE} /> Ownership certificate.pdf</div>
     </div>
   ),
   share: () => (

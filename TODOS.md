@@ -6,7 +6,17 @@
 
 **What:** 代辦或店家按一次「連接 Google Drive」,系統就在他自己的 Drive 建立一個大資料夾「Customer documents」。之後員工在代辦表單直接選檔案或拍照,系統自動建立子資料夾、命名並存進去。VelGenius 只存連結,不存證件。
 
-**資料夾結構(老板 2027-01-02 定):** 先分文件類型,再分車牌:`Customer documents / ID / AB12CDGP / ID.pdf`。類型名稱用 `LICENCE_DOC_TYPES` 的 label;類型和車牌資料夾都在第一次需要時才建立。
+**資料夾結構(老板 2027-01-02 定):** 先分客戶,再分個人證件和每台車:
+
+```
+Customer documents / John Smith / Personal documents / ID.pdf
+Customer documents / John Smith / AB12CDGP / Ownership certificate.pdf
+```
+
+- 個人證件:passport、id、traffic_register、address_proof、bank_statement、permit_visa、brnc_doc。
+- 車的資料夾:ownership_cert、roadworthy_cert、ownership_notice、seller_id、buyer_address、other。seller_id 和 buyer_address 屬於這次過戶的另一方,不放進客戶的個人證件。
+- 客戶名稱會重複或打錯,所以系統用客戶編號或電話認人,並記住 Google 的資料夾編號,不靠資料夾名稱。車換了車主,就在新客戶底下另開資料夾。
+- 個人證件一個客戶只存一份,第二台車直接沿用。
 
 **Why:** 老板 2027-01-02 決定:客戶只需要一個大資料夾,其他由系統增加。現在要員工自己上傳、分享和貼連結,步驟多,也容易貼錯。
 
@@ -14,7 +24,7 @@
 - 現在的做法是手動貼連結(`LicenceDocsChecklist` in `src/components/shared.jsx`),教學在 `?help=drive-documents`。自動版上線後,貼連結保留作後備,教學要一起改。
 - 用 Google 的 `drive.file` 權限:系統只能碰自己建立的檔案,或使用者在 Google 選檔視窗選給它的檔案,看不到 Drive 裡其他東西。所以大資料夾最好由系統在連接時建立;使用者自己先建好的資料夾,要經 Google 選檔視窗選一次,能否在裡面新增檔案要先試。
 - 員工不在線時也要能存,就要保存 Google 的長期授權(refresh token)。它只能放在伺服器端(Cloudflare Worker),不能放進網頁或一般資料表。
-- 要處理:取消連接、授權失效時提示重新連接、Drive 空間已滿、同一類型下的同一車牌不重複建資料夾、分享給辦理人員的電郵(保持 Restricted)。
+- 要處理:取消連接、授權失效時提示重新連接、Drive 空間已滿、同一客戶和同一車牌不重複建資料夾、分享給辦理人員的電郵(保持 Restricted)。
 - 證件仍然放在哪一方的 Drive 要先定:由代辦連接,還是每家修車廠各自連接。
 
 **Effort:** L

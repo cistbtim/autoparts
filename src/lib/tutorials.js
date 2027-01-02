@@ -2,9 +2,10 @@
 //
 // To add a tutorial: add an entry below. `video` is a file stem in public/tutorials/
 // (<stem>.mp4 + optional <stem>.jpg poster); leave it out for a text-only guide.
+// A step can carry `art: "<key>"` to show a small drawing from components/HelpArt.jsx.
 // `id` is the deep-link key: <app url>?help=<id>
 
-export const TUTORIAL_CATEGORIES = ["Getting started", "Jobs", "Bookings", "Vehicles"];
+export const TUTORIAL_CATEGORIES = ["Getting started", "Jobs", "Bookings", "Vehicles", "Licence renewals"];
 
 export const TUTORIALS = [
   {
@@ -198,6 +199,29 @@ export const TUTORIALS = [
     ],
     tips: ["Only the main workshop account shows the invite link."],
     related: ["new-workshop", "booking-link"],
+  },
+  {
+    id: "drive-documents",
+    title: "Keep customer documents in your own Google Drive",
+    category: "Licence renewals",
+    module: "Licence agents and workshops",
+    summary: "Put ID, passport and other papers in your own Google Drive, share them only with the people who need them, and save the link in VelGenius.",
+    keywords: ["google drive", "drive", "document", "documents", "id", "passport", "visa", "permit", "proof of address", "licence", "license", "renewal", "change of ownership", "link", "share", "restricted", "upload", "popia", "privacy"],
+    steps: [
+      { title: "Open your Google Drive", text: "Go to drive.google.com, or open the Google Drive app on your phone. Sign in with the Google account your business uses." },
+      { title: "Make a folder for each car", text: "Click New, then New folder, and name it Customer documents. Inside it, make one folder for each car, named with its number plate.", art: "folders" },
+      { title: "Add the customer's papers", text: "Open the car's folder and upload the PDF or photos. In the phone app, tap + and then Scan or Upload. Name each file clearly, such as ID or Proof of address.", art: "files" },
+      { title: "Share with the right person only", text: "Right-click the file (on a phone, tap the three dots) and choose Share. Add the email address of the person who needs it, as Viewer. Leave General access on Restricted. Never choose Anyone with the link.", art: "share" },
+      { title: "Copy the link", text: "Choose Copy link in the same window. Copying the link does not give anyone else access." },
+      { title: "Paste it in VelGenius", text: "Open the licence renewal or change of ownership, paste the link beside the right document and click Save link. Add the expiry date if the document has one.", art: "paste" },
+      { title: "Clean up when the job is done", text: "When the licence is ready and you no longer need the papers, delete them from Google Drive and empty the trash." },
+    ],
+    tips: [
+      "If View says you need access, sign in with the email address that was added in Share, or ask the owner of the file to add you.",
+      "Share single files, not the whole Customer documents folder. Anyone who can open that folder sees every customer's papers.",
+      "In the customer's document list, only the licence disc photo is uploaded to VelGenius. Every other document there is saved as a Google Drive link.",
+    ],
+    related: [],
   },
 ];
 

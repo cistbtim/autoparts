@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, Component } from "react";
 import { createPortal } from "react-dom";
+import { HelpIcon } from "./HelpIcon.jsx";
 import { toLogoUrl, extractDriveId, detectGeoLocation, fetchWeather, classifyWeather, distanceKm } from "../lib/helpers.js";
 import { tSt } from "../lib/i18n.js";
 import { api, uploadToStorage } from "../lib/api.js";
@@ -827,8 +828,9 @@ export function LicenceDocsChecklist({documents={}, onChange, pathPrefix="licenc
   return (
     <div>
       {!readOnly&&(
-        <div style={{fontSize:12,color:"var(--text2)",background:"var(--surface2)",border:"1px solid var(--border)",borderRadius:8,padding:"8px 10px",marginBottom:10,lineHeight:1.5}}>
-          🔒 Keep customer documents in your own Google Drive and paste the link here. In Drive, leave sharing on <b>Restricted</b> and add only the licence agent's email. Do not use "Anyone with the link".
+        <div style={{fontSize:12,color:"var(--text2)",background:"var(--surface2)",border:"1px solid var(--border)",borderRadius:8,padding:"8px 10px",marginBottom:10,lineHeight:1.5,display:"flex",alignItems:"flex-start",gap:10}}>
+          <span style={{flex:1}}>🔒 Keep customer documents in your own Google Drive and paste the link here. In Drive, leave sharing on <b>Restricted</b> and add only the email of the person who needs them. Do not use "Anyone with the link".</span>
+          <HelpIcon topic="drive-documents" label="How to use Google Drive for documents"/>
         </div>
       )}
       {LICENCE_DOC_TYPES.filter(d=>!d.ownershipOnly || serviceType==="change_ownership" || docUrl(documents[d.key])).map(({key,label,ownershipOnly})=>{

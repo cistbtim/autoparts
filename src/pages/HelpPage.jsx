@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { CSS } from "../styles.js";
 import { VelGeniusBanner } from "../components/shared.jsx";
+import { HelpArt } from "../components/HelpArt.jsx";
 import { TUTORIALS, TUTORIAL_CATEGORIES, tutorialById, searchTutorials, helpUrl, videoSrc, posterSrc } from "../lib/tutorials.js";
 
 // Page-local styles (hc- prefix). Colours come from the app's CSS variables.
@@ -154,9 +155,10 @@ export function HelpPage() {
               {selected.steps.map((s, i) => (
                 <div key={i} className="hc-step">
                   <div className="hc-num">{i + 1}</div>
-                  <div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 2 }}>{s.title}</div>
                     <div style={{ fontSize: 14, lineHeight: 1.55, color: "var(--text2)" }}>{s.text}</div>
+                    {s.art && <HelpArt name={s.art} />}
                   </div>
                 </div>
               ))}

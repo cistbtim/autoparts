@@ -1,5 +1,24 @@
 # TODOS
 
+## 牌照代辦 — Google Drive
+
+### 系統自動在客戶的 Google Drive 建資料夾和存證件
+
+**What:** 代辦或店家按一次「連接 Google Drive」,系統就在他自己的 Drive 建立一個大資料夾「Customer documents」。之後員工在代辦表單直接選檔案或拍照,系統自動建立車牌子資料夾、命名並存進去。VelGenius 只存連結,不存證件。
+
+**Why:** 老板 2027-01-02 決定:客戶只需要一個大資料夾,其他由系統增加。現在要員工自己上傳、分享和貼連結,步驟多,也容易貼錯。
+
+**Context:**
+- 現在的做法是手動貼連結(`LicenceDocsChecklist` in `src/components/shared.jsx`),教學在 `?help=drive-documents`。自動版上線後,貼連結保留作後備,教學要一起改。
+- 用 Google 的 `drive.file` 權限:系統只能碰自己建立的檔案,或使用者在 Google 選檔視窗選給它的檔案,看不到 Drive 裡其他東西。所以大資料夾最好由系統在連接時建立;使用者自己先建好的資料夾,要經 Google 選檔視窗選一次,能否在裡面新增檔案要先試。
+- 員工不在線時也要能存,就要保存 Google 的長期授權(refresh token)。它只能放在伺服器端(Cloudflare Worker),不能放進網頁或一般資料表。
+- 要處理:取消連接、授權失效時提示重新連接、Drive 空間已滿、同一車牌不重複建資料夾、分享給辦理人員的電郵(保持 Restricted)。
+- 證件仍然放在哪一方的 Drive 要先定:由代辦連接,還是每家修車廠各自連接。
+
+**Effort:** L
+**Priority:** P2
+**Depends on:** 伺服器端登入(Worker 能確認是誰在操作);在 Google Cloud 建立 OAuth 應用程式並通過品牌審核
+
 ## Workshop — Time Tracking
 
 ### 階段級時間線(Approach B)

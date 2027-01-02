@@ -20,18 +20,15 @@ const CHECK = "M5 12.5l4.5 4.5L19 7.5";
 const CROSS = "M6 6l12 12M18 6L6 18";
 
 const ART = {
-  folders: () => (
-    <div style={box} role="img" aria-label="A Customer documents folder with one folder inside it for each number plate">
+  folder: () => (
+    <div style={box} role="img" aria-label="One folder named Customer documents">
       <div style={{ ...row, fontWeight: 700 }}><Icon d={FOLDER} /> Customer documents</div>
-      {["AB12CDGP", "XY34ZZGP"].map(p => (
-        <div key={p} style={{ ...row, marginTop: 8, paddingLeft: 24, fontFamily: "DM Mono,monospace" }}><Icon d={FOLDER} /> {p}</div>
-      ))}
     </div>
   ),
   files: () => (
-    <div style={box} role="img" aria-label="The folder AB12CDGP holding an ID file and a proof of address file">
-      <div style={{ ...row, fontWeight: 700, fontFamily: "DM Mono,monospace" }}><Icon d={FOLDER} /> AB12CDGP</div>
-      {["ID.pdf", "Proof of address.pdf"].map(n => (
+    <div style={box} role="img" aria-label="The Customer documents folder holding files whose names start with the number plate">
+      <div style={{ ...row, fontWeight: 700 }}><Icon d={FOLDER} /> Customer documents</div>
+      {["AB12CDGP ID.pdf", "AB12CDGP Proof of address.pdf", "XY34ZZGP ID.pdf"].map(n => (
         <div key={n} style={{ ...row, marginTop: 8, paddingLeft: 24 }}><Icon d={FILE} /> {n}</div>
       ))}
     </div>

@@ -225,7 +225,7 @@ export function WsCustomersPage({wsCustomers=[],wsVehicles=[],jobs=[],onSaveCust
               })}
             </div>
           )}
-          {custDocs.length===0&&!cdFile&&<div style={{textAlign:"center",padding:16,color:"var(--text3)",fontSize:13}}>No documents yet — upload ID, insurance, warranty, etc.</div>}
+          {custDocs.length===0&&!cdFile&&<div style={{textAlign:"center",padding:16,color:"var(--text3)",fontSize:13}}>No documents yet. Upload insurance, warranty, etc. Do not upload ID or passport copies here.</div>}
         </div>
 
       </div>

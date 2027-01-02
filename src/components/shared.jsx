@@ -751,6 +751,41 @@ export const serviceLabel = (r) => isChangeOwnership(r) ? "Change of Ownership" 
 const docUrl    = (d) => typeof d === "string" ? d : (d?.url || "");
 const docExpiry = (d) => typeof d === "string" ? "" : (d?.expiry || "");
 
+// Personal papers (ID, passport, bank statement…) are never uploaded to our
+// own storage, which anyone with the link can open. The shop keeps them in its
+// own Google Drive and only the link is saved here. The licence disc is the one
+// exception: it is the vehicle's, and the barcode scan saves it automatically.
+const keptInDrive = (key) => key !== "licence_disc";
+export const isDriveLink = (v) => {
+  try{ const u = new URL(v); return u.protocol==="https:" && ["drive.google.com","docs.google.com"].includes(u.hostname) && u.pathname.length>1; }
+  catch{ return false; }
+};
+
+// Paste box for one document's Google Drive link. Saves only a valid link.
+function DriveLinkInput({label, url, onSave}) {
+  const [val, setVal] = useState("");
+  const [err, setErr] = useState("");
+  const save = () => {
+    const v = val.trim();
+    if(!isDriveLink(v)){ setErr("Paste a Google Drive link (https://drive.google.com/…)"); return; }
+    setErr(""); setVal(""); onSave(v);
+  };
+  return (
+    <div style={{flex:1,minWidth:0}}>
+      <div style={{display:"flex",gap:6,alignItems:"center"}}>
+        <input className="inp" type="url" aria-label={`${label} Google Drive link`} value={val}
+          onChange={e=>{setVal(e.target.value);setErr("");}}
+          onKeyDown={e=>{ if(e.key==="Enter"){ e.preventDefault(); save(); } }}
+          placeholder={url?"✅ Saved. Paste a new link to replace":"Paste Google Drive link"}
+          style={{flex:1,minWidth:0,fontSize:12,padding:"6px 10px"}}/>
+        {val.trim()&&<button type="button" className="btn btn-ghost" style={{fontSize:12,padding:"6px 10px",flexShrink:0}} onClick={save}>Save link</button>}
+        {url&&<a href={url} target="_blank" rel="noreferrer" style={{fontSize:11,color:"var(--blue)",flexShrink:0}}>View</a>}
+      </div>
+      {err&&<div role="alert" style={{fontSize:11,color:"var(--red)",marginTop:4}}>{err}</div>}
+    </div>
+  );
+}
+
 export function LicenceDocsChecklist({documents={}, onChange, pathPrefix="licence_docs", readOnly=false, serviceType="renewal"}) {
   const [uploading, setUploading] = useState("");
 
@@ -791,6 +826,11 @@ export function LicenceDocsChecklist({documents={}, onChange, pathPrefix="licenc
 
   return (
     <div>
+      {!readOnly&&(
+        <div style={{fontSize:12,color:"var(--text2)",background:"var(--surface2)",border:"1px solid var(--border)",borderRadius:8,padding:"8px 10px",marginBottom:10,lineHeight:1.5}}>
+          🔒 Keep customer documents in your own Google Drive and paste the link here. In Drive, leave sharing on <b>Restricted</b> and add only the licence agent's email. Do not use "Anyone with the link".
+        </div>
+      )}
       {LICENCE_DOC_TYPES.filter(d=>!d.ownershipOnly || serviceType==="change_ownership" || docUrl(documents[d.key])).map(({key,label,ownershipOnly})=>{
         const url = docUrl(documents[key]);
         const expiry = docExpiry(documents[key]);
@@ -803,6 +843,8 @@ export function LicenceDocsChecklist({documents={}, onChange, pathPrefix="licenc
                 url
                   ? <a href={url} target="_blank" rel="noreferrer" style={{fontSize:12,color:"var(--blue)"}}>🔗 View</a>
                   : <span style={{fontSize:12,color:"var(--text3)"}}>— not attached</span>
+              ) : keptInDrive(key) ? (
+                <DriveLinkInput label={label} url={url} onSave={v=>onChange({...documents,[key]:{url:v, expiry}})}/>
               ) : (
                 <>
                   <label style={{width:36,height:32,flexShrink:0,display:"flex",alignItems:"center",justifyContent:"center",

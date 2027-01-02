@@ -20,17 +20,21 @@ const CHECK = "M5 12.5l4.5 4.5L19 7.5";
 const CROSS = "M6 6l12 12M18 6L6 18";
 
 const ART = {
-  folder: () => (
-    <div style={box} role="img" aria-label="One folder named Customer documents">
+  folders: () => (
+    <div style={box} role="img" aria-label="The Customer documents folder with one folder inside it for each type of document">
       <div style={{ ...row, fontWeight: 700 }}><Icon d={FOLDER} /> Customer documents</div>
+      {["ID", "Passport", "Proof of address"].map(n => (
+        <div key={n} style={{ ...row, marginTop: 8, paddingLeft: 24 }}><Icon d={FOLDER} /> {n}</div>
+      ))}
     </div>
   ),
   files: () => (
-    <div style={box} role="img" aria-label="The Customer documents folder holding files whose names start with the number plate">
+    <div style={box} role="img" aria-label="Inside Customer documents, the ID folder holds a folder for each number plate, and the file is inside it">
       <div style={{ ...row, fontWeight: 700 }}><Icon d={FOLDER} /> Customer documents</div>
-      {["AB12CDGP ID.pdf", "AB12CDGP Proof of address.pdf", "XY34ZZGP ID.pdf"].map(n => (
-        <div key={n} style={{ ...row, marginTop: 8, paddingLeft: 24 }}><Icon d={FILE} /> {n}</div>
-      ))}
+      <div style={{ ...row, marginTop: 8, paddingLeft: 24 }}><Icon d={FOLDER} /> ID</div>
+      <div style={{ ...row, marginTop: 8, paddingLeft: 48, fontFamily: "DM Mono,monospace" }}><Icon d={FOLDER} /> AB12CDGP</div>
+      <div style={{ ...row, marginTop: 8, paddingLeft: 72 }}><Icon d={FILE} /> ID.pdf</div>
+      <div style={{ ...row, marginTop: 8, paddingLeft: 48, fontFamily: "DM Mono,monospace" }}><Icon d={FOLDER} /> XY34ZZGP</div>
     </div>
   ),
   share: () => (

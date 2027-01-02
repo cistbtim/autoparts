@@ -209,8 +209,8 @@ export const TUTORIALS = [
     keywords: ["google drive", "drive", "document", "documents", "id", "passport", "visa", "permit", "proof of address", "licence", "license", "renewal", "change of ownership", "link", "share", "restricted", "upload", "popia", "privacy"],
     steps: [
       { title: "Open your Google Drive", text: "Go to drive.google.com, or open the Google Drive app on your phone. Sign in with the Google account your business uses." },
-      { title: "Make one folder", text: "Click New, then New folder, and name it Customer documents. You only do this once. All customer papers go in this one folder.", art: "folder" },
-      { title: "Add the customer's papers", text: "Open the folder and upload the PDF or photos. In the phone app, tap + and then Scan or Upload. Start each file name with the number plate, such as AB12CDGP ID, so you can find it again.", art: "files" },
+      { title: "Make the folders", text: "Click New, then New folder, and name it Customer documents. Inside it, make one folder for each type of document, such as ID, Passport and Proof of address. You only do this once.", art: "folders" },
+      { title: "Add the customer's papers", text: "Open the folder for that type of document, make a folder named with the car's number plate, and put the PDF or photo in it. In the phone app, tap + and then Scan or Upload.", art: "files" },
       { title: "Share with the right person only", text: "Right-click the file (on a phone, tap the three dots) and choose Share. Add the email address of the person who needs it, as Viewer. Leave General access on Restricted. Never choose Anyone with the link.", art: "share" },
       { title: "Copy the link", text: "Choose Copy link in the same window. Copying the link does not give anyone else access." },
       { title: "Paste it in VelGenius", text: "Open the licence renewal or change of ownership, paste the link beside the right document and click Save link. Add the expiry date if the document has one.", art: "paste" },
